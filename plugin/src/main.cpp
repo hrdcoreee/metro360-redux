@@ -1,60 +1,311 @@
-// metro360-redux - DashLaunch system plugin skeleton for stock dash.xex (2.0.17559.0)
+// metro360-redux - DashLaunch system plugin for stock dash.xex (2.0.17559.0)
 //
-// Builds locally against the user's Xbox 360 XDK ($(XEDK)).
-// No Microsoft headers, libraries, or dashboard binaries are shipped in this repository.
+// Stage 1:
+// - Redirects epix://dashhome-offline.xml (and dashhome.xml) to file://metro360:/dashhome.xml
+//   so ads and "Connect to Live" tiles are removed without touching flash/NAND.
+// - Rewrites metro360:// URIs to file://metro360:/ so native Metro Store manifests/assets load from HDD.
+// - Unlocks EcNavToLocalEpixManifest (0x19) and EcLaunchLocalTitle (0x1B) in RAM.
+// - Logs Epix manifest loads and EpixCmd invocations to DbgPrint and metro360:\metro360.log.
 
-#include <cstdint>
-
-#ifdef _XBOX
 #include <xtl.h>
-#endif
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include <wchar.h>
 
-namespace metro360 {
+#include "kernel_ext.h"
+#include "ppc_hook.h"
 
-constexpr std::uint16_t kTargetDashboardBuild = 17559;
+namespace {
 
-// Known target configuration (to be populated as hooks are verified on hardware).
-struct PluginConfig {
-    bool hide_live_ads = true;
-    bool enable_store_tile = true;
-    const char* store_xex_path = "Hdd1:\\Apps\\MetroStore\\default.xex";
+const WORD  kTargetBuild       = 17559;
+const DWORD kDashTitleId       = 0xFFFE07D1u;
+const DWORD kOrdGetTitleId     = 463;  // XamGetCurrentTitleId
+
+// Verified addresses in dash.xex 2.0.17559.0 (base 0x92000000)
+const ULONG kAddrXuiLoadFull   = 0x92201290u;
+const ULONG kAddrExecEpix      = 0x92323FF0u;
+const ULONG kAddrNavLocalGate  = 0x92324328u;  // bne 0x923242FC -> b 0x923242FC
+const ULONG kAddrLaunchLocGate = 0x923232D0u;  // beq 0x92323468 -> nop
+
+const ULONG kExpXuiLoadFull[4] = {
+    0x7D8802A6u,  // mflr r12
+    0x4BF97985u,  // bl 0x92198C18
+    0x9421FF40u,  // stwu r1, -192(r1)
+    0x3D609299u   // lis r11, -28007
 };
 
-static PluginConfig g_config{};
+const ULONG kExpExecEpix[4] = {
+    0x7D8802A6u,  // mflr r12
+    0x4BE74C2Du,  // bl 0x92198C20
+    0x9421FC50u,  // stwu r1, -944(r1)
+    0x7C7C1B78u   // mr r28, r3
+};
 
-static bool CheckDashboardVersion() {
-    // TODO: Query XboxKrnlVersion->Build (expect kTargetDashboardBuild == 17559).
+const ULONG kExpNavLocalGate   = 0x4082FFD4u;
+const ULONG kPatNavLocalGate   = 0x4BFFFFD4u;  // b -0x2C (unconditional jump to 0x923242FC)
+
+const ULONG kExpLaunchLocGate  = 0x41820198u;
+const ULONG kPatLaunchLocGate  = 0x60000000u;  // nop
+
+const char* kPluginDeviceDir   = "\\Device\\Harddisk0\\Partition1\\Plugins\\metro360";
+const char* kLogPath           = "metro360:\\metro360.log";
+const char* kCustomHomePath    = "metro360:\\dashhome.xml";
+
+typedef DWORD (*XamGetCurrentTitleIdFn)();
+typedef LONG  (*XuiLoadFullFn)(LPCWSTR uri, void* out_ptr, DWORD arg3);
+typedef LONG  (*ExecEpixFn)(void* self, void* params, DWORD cmd_id, DWORD arg4, DWORD arg5);
+
+static XamGetCurrentTitleIdFn g_get_title_id = NULL;
+static volatile LONG          g_dash_hooked  = 0;
+static volatile LONG          g_running      = 1;
+
+// Executable .text trampoline slots (24 NOPs = 96 bytes each; plenty for 4 relocated instructions + jump).
+#define EMIT_NOP_4()  __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000)
+#define EMIT_NOP_24() EMIT_NOP_4(); EMIT_NOP_4(); EMIT_NOP_4(); EMIT_NOP_4(); EMIT_NOP_4(); EMIT_NOP_4()
+
+#pragma optimize("", off)
+__declspec(noinline) static void Trampoline_XuiLoadFull() {
+    EMIT_NOP_24();
+}
+
+__declspec(noinline) static void Trampoline_ExecEpix() {
+    EMIT_NOP_24();
+}
+#pragma optimize("", on)
+
+static void PluginLog(const char* fmt, ...) {
+    char msg[512];
+    va_list ap;
+    va_start(ap, fmt);
+    _vsnprintf(msg, sizeof(msg) - 1, fmt, ap);
+    va_end(ap);
+    msg[sizeof(msg) - 1] = '\0';
+
+    DbgPrint("[metro360] %s\n", msg);
+
+    char line[560];
+    int len = _snprintf(line, sizeof(line) - 1, "[%lu] %s\r\n", GetTickCount(), msg);
+    if (len < 0) len = static_cast<int>(sizeof(line) - 1);
+    line[sizeof(line) - 1] = '\0';
+
+    HANDLE h = CreateFileA(kLogPath, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        SetFilePointer(h, 0, NULL, FILE_END);
+        DWORD written = 0;
+        WriteFile(h, line, static_cast<DWORD>(len), &written, NULL);
+        FlushFileBuffers(h);
+        CloseHandle(h);
+    }
+}
+
+static void NarrowW(LPCWSTR in, char* out, size_t out_size) {
+    if (!in) {
+        _snprintf(out, out_size - 1, "(null)");
+        out[out_size - 1] = '\0';
+        return;
+    }
+    size_t i = 0;
+    for (; i + 1 < out_size && in[i] != 0; ++i) {
+        out[i] = (in[i] < 0x80) ? static_cast<char>(in[i]) : '?';
+    }
+    out[i] = '\0';
+}
+
+static bool StartsWithInsensitiveW(LPCWSTR s, LPCWSTR prefix) {
+    if (!s || !prefix) return false;
+    while (*prefix) {
+        wchar_t a = *s++;
+        wchar_t b = *prefix++;
+        if (a >= L'A' && a <= L'Z') a = static_cast<wchar_t>(a - L'A' + L'a');
+        if (b >= L'A' && b <= L'Z') b = static_cast<wchar_t>(b - L'A' + L'a');
+        if (a != b) return false;
+    }
+    return true;
+}
+
+static bool EqualsInsensitiveW(LPCWSTR a, LPCWSTR b) {
+    if (!a || !b) return false;
+    while (*a && *b) {
+        wchar_t ca = *a++;
+        wchar_t cb = *b++;
+        if (ca >= L'A' && ca <= L'Z') ca = static_cast<wchar_t>(ca - L'A' + L'a');
+        if (cb >= L'A' && cb <= L'Z') cb = static_cast<wchar_t>(cb - L'A' + L'a');
+        if (ca != cb) return false;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static bool ContainsInsensitiveA(const char* haystack, const char* needle) {
+    if (!haystack || !needle) return false;
+    const size_t nlen = strlen(needle);
+    for (const char* p = haystack; *p; ++p) {
+        if (_strnicmp(p, needle, nlen) == 0) return true;
+    }
     return false;
 }
 
-static bool InstallDashHooks(void* dash_module_handle) {
-    (void)dash_module_handle;
-    // TODO:
-    // 1. Resolve target addresses inside loaded dash.xex (2.0.17559.0).
-    // 2. Patch/hook EPIX/slot loader to suppress dead Xbox Live ad tiles.
-    // 3. Inject custom store tile action launching g_config.store_xex_path.
-    return false;
+static void LinkMount(const char* drive_name, const char* target_device) {
+    char sys_link[64];
+    char usr_link[64];
+    _snprintf(sys_link, sizeof(sys_link) - 1, "\\System??\\%s", drive_name);
+    sys_link[sizeof(sys_link) - 1] = '\0';
+    _snprintf(usr_link, sizeof(usr_link) - 1, "\\??\\%s", drive_name);
+    usr_link[sizeof(usr_link) - 1] = '\0';
+
+    METRO_STRING dev, lnk;
+    RtlInitAnsiString(&dev, target_device);
+
+    RtlInitAnsiString(&lnk, usr_link);
+    ObDeleteSymbolicLink(&lnk);
+    ObCreateSymbolicLink(&lnk, &dev);
+
+    RtlInitAnsiString(&lnk, sys_link);
+    ObDeleteSymbolicLink(&lnk);
+    ObCreateSymbolicLink(&lnk, &dev);
 }
 
-static void MonitorDashboardLoop() {
-    // TODO: Poll XamGetCurrentTitleId() / XNotify / module list until dash.xex (0xFFFE07D1)
-    // is loaded, then call InstallDashHooks().
-    (void)g_config;
+static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
+    XuiLoadFullFn orig = reinterpret_cast<XuiLoadFullFn>(Trampoline_XuiLoadFull);
+    if (!uri) {
+        return orig(uri, out_ptr, arg3);
+    }
+
+    char narrow[256];
+    NarrowW(uri, narrow, sizeof(narrow));
+
+    if (EqualsInsensitiveW(uri, L"epix://dashhome-offline.xml") ||
+        EqualsInsensitiveW(uri, L"epix://dashhome.xml")) {
+        if (GetFileAttributesA(kCustomHomePath) != static_cast<DWORD>(-1)) {
+            LPCWSTR target = L"file://metro360:/dashhome.xml";
+            LONG hr = orig(target, out_ptr, arg3);
+            PluginLog("redirect '%s' -> 'file://metro360:/dashhome.xml' (hr=0x%08lX)", narrow, hr);
+            return hr;
+        }
+        PluginLog("custom dashhome.xml not found, using stock '%s'", narrow);
+    }
+
+    if (StartsWithInsensitiveW(uri, L"metro360://")) {
+        wchar_t rewritten[260];
+        const wchar_t* prefix = L"file://metro360:/";
+        const size_t plen = wcslen(prefix);
+        const wchar_t* rest = uri + 11;
+        size_t rlen = wcslen(rest);
+        if (plen + rlen < 259) {
+            wcscpy(rewritten, prefix);
+            wcscpy(rewritten + plen, rest);
+            LONG hr = orig(rewritten, out_ptr, arg3);
+            PluginLog("rewrite '%s' -> file://metro360:/... (hr=0x%08lX)", narrow, hr);
+            return hr;
+        }
+    }
+
+    LONG hr = orig(uri, out_ptr, arg3);
+    if (ContainsInsensitiveA(narrow, ".xml") || ContainsInsensitiveA(narrow, "epix://")) {
+        PluginLog("XuiLoadFull('%s') -> 0x%08lX", narrow, hr);
+    }
+    return hr;
 }
 
-}  // namespace metro360
+static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DWORD arg5) {
+    ExecEpixFn orig = reinterpret_cast<ExecEpixFn>(Trampoline_ExecEpix);
+    PluginLog("ExecEpix(cmd_id=0x%02lX)", cmd_id);
+    return orig(self, params, cmd_id, arg4, arg5);
+}
 
-#ifdef _XBOX
+static bool InstallDashHooks() {
+    HANDLE hDash = NULL;
+    if (XexGetModuleHandle("dash.xex", &hDash) != 0 || hDash == NULL) {
+        return false;
+    }
+
+    PluginLog("dash.xex detected (handle=0x%08lX), installing hooks...", reinterpret_cast<ULONG>(hDash));
+
+    bool ok_load = metro360::InstallDetour4(
+        kAddrXuiLoadFull, kExpXuiLoadFull,
+        reinterpret_cast<void*>(Hook_XuiLoadFull),
+        reinterpret_cast<void*>(Trampoline_XuiLoadFull),
+        24);
+    PluginLog("hook XuiLoadFull @ 0x%08lX: %s", kAddrXuiLoadFull, ok_load ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_exec = metro360::InstallDetour4(
+        kAddrExecEpix, kExpExecEpix,
+        reinterpret_cast<void*>(Hook_ExecEpix),
+        reinterpret_cast<void*>(Trampoline_ExecEpix),
+        24);
+    PluginLog("hook ExecEpix @ 0x%08lX: %s", kAddrExecEpix, ok_exec ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_nav = false;
+    if (metro360::VerifyWords(kAddrNavLocalGate, &kExpNavLocalGate, 1)) {
+        ok_nav = metro360::WriteU32(kAddrNavLocalGate, kPatNavLocalGate);
+    }
+    PluginLog("patch EcNavToLocalEpixManifest gate @ 0x%08lX: %s", kAddrNavLocalGate,
+              ok_nav ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_launch = false;
+    if (metro360::VerifyWords(kAddrLaunchLocGate, &kExpLaunchLocGate, 1)) {
+        ok_launch = metro360::WriteU32(kAddrLaunchLocGate, kPatLaunchLocGate);
+    }
+    PluginLog("patch EcLaunchLocalTitle gate @ 0x%08lX: %s", kAddrLaunchLocGate,
+              ok_launch ? "OK" : "SIGNATURE_MISMATCH");
+
+    return ok_load || ok_exec || ok_nav || ok_launch;
+}
+
+static DWORD WINAPI MonitorThread(LPVOID) {
+    LinkMount("metro360:", kPluginDeviceDir);
+    PluginLog("metro360-redux plugin started (build=%u)", XboxKrnlVersion ? XboxKrnlVersion->Build : 0);
+
+    // Keep trampoline references live against aggressive linker stripping.
+    volatile ULONG keep1 = reinterpret_cast<ULONG>(Trampoline_XuiLoadFull);
+    volatile ULONG keep2 = reinterpret_cast<ULONG>(Trampoline_ExecEpix);
+    (void)keep1;
+    (void)keep2;
+
+    while (g_running) {
+        if (!g_get_title_id) {
+            g_get_title_id = reinterpret_cast<XamGetCurrentTitleIdFn>(ResolveXamProc(kOrdGetTitleId));
+        }
+        if (g_get_title_id) {
+            DWORD tid = g_get_title_id();
+            if (tid == kDashTitleId) {
+                if (!g_dash_hooked) {
+                    // Re-link in case dash mount namespace refreshed.
+                    LinkMount("metro360:", kPluginDeviceDir);
+                    if (InstallDashHooks()) {
+                        g_dash_hooked = 1;
+                    }
+                }
+            } else if (g_dash_hooked) {
+                g_dash_hooked = 0;
+            }
+        }
+        Sleep(250);
+    }
+    return 0;
+}
+
+}  // namespace
+
 BOOL APIENTRY DllMain(HANDLE hModule, DWORD ulReason, LPVOID lpReserved) {
     (void)hModule;
     (void)lpReserved;
 
     if (ulReason == DLL_PROCESS_ATTACH) {
-        if (!metro360::CheckDashboardVersion()) {
-            return TRUE;  // Safely stay dormant on unsupported dashboard builds.
+        if (!XboxKrnlVersion || XboxKrnlVersion->Build != kTargetBuild) {
+            DbgPrint("[metro360] Unsupported kernel build %u (expected %u)\n",
+                     XboxKrnlVersion ? XboxKrnlVersion->Build : 0, kTargetBuild);
+            return TRUE;
         }
-        // TODO: Spawn background system thread running metro360::MonitorDashboardLoop().
+        HANDLE hThread = NULL;
+        DWORD tid = 0;
+        ExCreateThread(&hThread, 0x10000, &tid, NULL, MonitorThread, NULL, 0x02);
+        if (hThread) {
+            CloseHandle(hThread);
+        }
+    } else if (ulReason == DLL_PROCESS_DETACH) {
+        g_running = 0;
     }
     return TRUE;
 }
-#endif

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xex>
+  <format>
+    <compressed/>
+  </format>
+  <mediatypes>
+    <flash/>
+  </mediatypes>
+  <version major="2" minor="0" build="0x4497" qfe="0"/>
+  <!-- Placed below title space (0x82000000) and clear of xam.xex (~0x815F-0x81C0) and Omni360Guide (0x81D0-0x81D7). -->
+  <baseaddr addr="0x81C80000"/>
+  <sysdll/>
+</xex>
