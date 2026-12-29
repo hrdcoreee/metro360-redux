@@ -19,6 +19,7 @@
 namespace {
 
 const WORD  kTargetBuild       = 17559;
+const DWORD kHalRebootRoutine  = 0x1u;  // FIRMWARE_REENTRY::HalRebootRoutine
 
 // Verified addresses in dash.xex 2.0.17559.0 (base 0x92000000)
 const ULONG kAddrXuiLoadFull   = 0x92201290u;
@@ -47,6 +48,7 @@ const ULONG kExpLaunchLocGate  = 0x41820198u;
 const ULONG kPatLaunchLocGate  = 0x60000000u;  // nop
 
 const char* kPluginDeviceDir   = "\\Device\\Harddisk0\\Partition1\\Plugins\\metro360";
+const char* kHddRootDevice     = "\\Device\\Harddisk0\\Partition1";
 const char* kLogPath           = "metro360:\\metro360.log";
 const char* kCustomHomePath    = "metro360:\\dashhome.xml";
 
@@ -161,6 +163,40 @@ static void LinkMount(const char* drive_name, const char* target_device) {
     ObCreateSymbolicLink(&lnk, &dev);
 }
 
+static bool ReadMsvcWString(const void* wstr_obj, char* out_ascii, size_t out_size) {
+    if (!out_ascii || out_size == 0) return false;
+    out_ascii[0] = '\0';
+    if (!wstr_obj || !MmIsAddressValid(const_cast<void*>(wstr_obj))) return false;
+    if (!MmIsAddressValid(const_cast<char*>(static_cast<const char*>(wstr_obj)) + 23)) return false;
+
+    const unsigned char* p = static_cast<const unsigned char*>(wstr_obj);
+    const ULONG len = *reinterpret_cast<const ULONG*>(p + 16);
+    const ULONG cap = *reinterpret_cast<const ULONG*>(p + 20);
+    if (len == 0 || len > 512) return false;
+
+    LPCWSTR wptr = (cap >= 8)
+        ? *reinterpret_cast<const LPCWSTR*>(p + 0)
+        : reinterpret_cast<LPCWSTR>(p + 0);
+    if (!wptr || !MmIsAddressValid(const_cast<LPWSTR>(wptr))) return false;
+
+    size_t n = static_cast<size_t>(len);
+    if (n >= out_size) n = out_size - 1;
+    for (size_t i = 0; i < n; ++i) {
+        if (!MmIsAddressValid(const_cast<wchar_t*>(wptr + i))) {
+            n = i;
+            break;
+        }
+        const wchar_t ch = wptr[i];
+        if (ch == 0) {
+            n = i;
+            break;
+        }
+        out_ascii[i] = (ch < 0x80) ? static_cast<char>(ch) : '?';
+    }
+    out_ascii[n] = '\0';
+    return n > 0;
+}
+
 static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
     XuiLoadFullFn orig = reinterpret_cast<XuiLoadFullFn>(Trampoline_XuiLoadFull);
     if (!uri) {
@@ -179,6 +215,24 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
             return hr;
         }
         PluginLog("custom dashhome.xml not found, using stock '%s'", narrow);
+    }
+
+    // EcNavToLocalEpixManifest builds "epix://metro360_<file>" -> rewrite to file://metro360:/<file>
+    if (StartsWithInsensitiveW(uri, L"epix://metro360_")) {
+        wchar_t rewritten[260];
+        const wchar_t* prefix = L"file://metro360:/";
+        const size_t plen = wcslen(prefix);
+        const wchar_t* rest = uri + 16;
+        size_t rlen = wcslen(rest);
+        if (plen + rlen < 259) {
+            wcscpy(rewritten, prefix);
+            wcscpy(rewritten + plen, rest);
+            LONG hr = orig(rewritten, out_ptr, arg3);
+            char narrow_dst[260];
+            NarrowW(rewritten, narrow_dst, sizeof(narrow_dst));
+            PluginLog("redirect '%s' -> '%s' (hr=0x%08lX)", narrow, narrow_dst, hr);
+            return hr;
+        }
     }
 
     if (StartsWithInsensitiveW(uri, L"metro360://")) {
@@ -205,7 +259,25 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
 
 static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DWORD arg5) {
     ExecEpixFn orig = reinterpret_cast<ExecEpixFn>(Trampoline_ExecEpix);
-    PluginLog("ExecEpix(cmd_id=0x%02lX)", cmd_id);
+    char param1[260];
+    param1[0] = '\0';
+    if (params && MmIsAddressValid(params)) {
+        ReadMsvcWString(static_cast<const char*>(params) + 40, param1, sizeof(param1));
+    }
+    PluginLog("ExecEpix(cmd_id=0x%02lX, param='%s')", cmd_id, param1);
+
+    if (cmd_id == 0x1Bu && param1[0] != '\0') {
+        if (_stricmp(param1, "@reboot") == 0) {
+            PluginLog("Rebooting console via HalReturnToFirmware(HalRebootRoutine)");
+            HalReturnToFirmware(kHalRebootRoutine);
+            return 0;
+        }
+        LinkMount("hdd1:", kHddRootDevice);
+        PluginLog("Launching XEX: '%s'", param1);
+        XLaunchNewImage(param1, 0);
+        return 0;
+    }
+
     return orig(self, params, cmd_id, arg4, arg5);
 }
 
@@ -245,6 +317,7 @@ static bool InstallDashHooks() {
 
 static DWORD WINAPI MonitorThread(LPVOID) {
     LinkMount("metro360:", kPluginDeviceDir);
+    LinkMount("hdd1:", kHddRootDevice);
     PluginLog("metro360-redux plugin started (build=%u)", XboxKrnlVersion ? XboxKrnlVersion->Build : 0);
 
     // Keep trampoline references live against aggressive linker stripping.
@@ -258,6 +331,7 @@ static DWORD WINAPI MonitorThread(LPVOID) {
         // Once patched, VerifyWords returns false until dash.xex is reloaded from scratch.
         if (metro360::VerifyWords(kAddrXuiLoadFull, kExpXuiLoadFull, 4)) {
             LinkMount("metro360:", kPluginDeviceDir);
+            LinkMount("hdd1:", kHddRootDevice);
             InstallDashHooks();
         }
         Sleep(10);

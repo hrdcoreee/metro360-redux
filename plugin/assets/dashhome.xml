@@ -3,48 +3,24 @@
     <id>nuihub</id>
     <defaultchannelid>HOME</defaultchannelid>
 
-    <!-- HOME HUB (no Connect to Live / ad slots; native Store tile included) -->
+    <!-- HOME HUB: clean 4x2 grid (no ads, no Connect to Live, no dead Social tab) -->
     <channel>
         <id>HOME</id>
-        <channeldef layouttemplate="epix://TemplateOffline1HD.xur">
+        <channeldef layouttemplate="epix://template6hd.xur">
             <description>%EvResStr(IDS_CHANNEL_HOME_VUI_DISPLAY)%</description>
             <vui>
                 <phrase>%EvResStr(IDS_CHANNEL_GO_HOME_VUI_PRON)%</phrase>
                 <phrase>%EvResStr(IDS_CHANNEL_HOME_VUI_PRON)%</phrase>
             </vui>
 
-            <!-- SLOT 1: Disc in Tray -->
+            <!-- Slot 1: Disc in Tray -->
             <slotgroup>
                 <slot>
                     <definitionpath>slot://DiscInTray</definitionpath>
                 </slot>
             </slotgroup>
 
-            <!-- SLOT 2: Native Metro Store -->
-            <slotgroup>
-                <slot>
-                    <name>Store</name>
-                    <description>Store</description>
-                    <vui>
-                        <visiblephrase>Store</visiblephrase>
-                        <phrase>Store</phrase>
-                        <responsetype>SceneNavigate</responsetype>
-                    </vui>
-                    <deepasset>
-                        <format>EpixScene</format>
-                        <path>EsLiveTile</path>
-                        <param>common://ico_64x_marketplace.png</param>
-                    </deepasset>
-                    <onclick>
-                        <button>A</button>
-                        <action>EpixCmd</action>
-                        <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>file://metro360:/store.xml</param>
-                    </onclick>
-                </slot>
-            </slotgroup>
-
-            <!-- SLOT 3: Games Collection shortcut -->
+            <!-- Slot 2: My Games -->
             <slotgroup>
                 <slot>
                     <name>My Games</name>
@@ -68,7 +44,7 @@
                 </slot>
             </slotgroup>
 
-            <!-- SLOT 4: Recent -->
+            <!-- Slot 3: Recent -->
             <slotgroup>
                 <slot>
                     <name>Recent</name>
@@ -91,13 +67,118 @@
                     </onclick>
                 </slot>
             </slotgroup>
-        </channeldef>
-    </channel>
 
-    <!-- SOCIAL HUB -->
-    <channel>
-        <id>social</id>
-        <definitionpath>channel://BuiltIn.Social.Lua.Offline.xzp</definitionpath>
+            <!-- Slot 4: Native Store -->
+            <slotgroup>
+                <slot>
+                    <name>Store</name>
+                    <description>Магазин</description>
+                    <vui>
+                        <visiblephrase>Магазин</visiblephrase>
+                        <phrase>Магазин</phrase>
+                        <responsetype>SceneNavigate</responsetype>
+                    </vui>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_Marketplace.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>metro360_store.xml</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 5: Apps -->
+            <slotgroup>
+                <slot>
+                    <name>Apps</name>
+                    <description>%EvResStr(IDS_SLOT_APPS_COLLECTION_VUI_DISPLAY)%</description>
+                    <vui>
+                        <visiblephrase>%EvResStr(IDS_SLOT_APPS_COLLECTION_VUI_DISPLAY_ALT)%</visiblephrase>
+                        <phrase>%EvResStr(IDS_SLOT_APPS_COLLECTION_VUI_PRON)%</phrase>
+                        <responsetype>SceneNavigate</responsetype>
+                    </vui>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_Apps.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToURI</cmd>
+                        <param>applibrary:_LibraryType=apps;</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 6: Storage -->
+            <slotgroup>
+                <slot showcontrollerrequired="Yes">
+                    <name>Storage</name>
+                    <description>Хранилище</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_AllDevices.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToSceneInApp</cmd>
+                        <param>Memory.xzp</param>
+                        <param2>DeviceSelector.xur</param2>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 7: System Settings -->
+            <slotgroup>
+                <slot showcontrollerrequired="Yes">
+                    <name>System</name>
+                    <description>%EvResStr(IDS_SLOT_SETTINGS_SYSTEM_VUI_DISPLAY)%</description>
+                    <vui>
+                        <visiblephrase>%EvResStr(IDS_SLOT_SETTINGS_SYSTEM_VUI_DISPLAY_ALT)%</visiblephrase>
+                        <phrase>%EvResStr(IDS_SLOT_SETTINGS_SYSTEM_VUI_PRON)%</phrase>
+                        <responsetype>RequestYesNo</responsetype>
+                        <message>%EvComResStr(IDS_CONTROLLER_REQUIRED_VUI_MESSAGE)%</message>
+                    </vui>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_console.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToSettings</cmd>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 8: Reboot -->
+            <slotgroup>
+                <slot>
+                    <name>Reboot</name>
+                    <description>Перезагрузка</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_TurnOff.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcLaunchLocalTitle</cmd>
+                        <param>@reboot</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+        </channeldef>
     </channel>
 
     <!-- GAMES HUB -->
@@ -109,7 +190,7 @@
                 <value>game</value>
             </property>
         </metadata>
-        <channeldef layouttemplate="epix://TemplateOffline1HD.xur">
+        <channeldef layouttemplate="epix://template6hd.xur">
             <description>%EvResStr(IDS_CHANNEL_GAMES_VUI_DISPLAY)%</description>
             <vui>
                 <phrase>%EvResStr(IDS_CHANNEL_GAMES_VUI_PRON)%</phrase>
@@ -139,31 +220,7 @@
                 </slot>
             </slotgroup>
 
-            <!-- Slot 2: Native Store -->
-            <slotgroup>
-                <slot>
-                    <name>Store</name>
-                    <description>Store</description>
-                    <vui>
-                        <visiblephrase>Store</visiblephrase>
-                        <phrase>Store</phrase>
-                        <responsetype>SceneNavigate</responsetype>
-                    </vui>
-                    <deepasset>
-                        <format>EpixScene</format>
-                        <path>EsLiveTile</path>
-                        <param>common://ico_64x_marketplace.png</param>
-                    </deepasset>
-                    <onclick>
-                        <button>A</button>
-                        <action>EpixCmd</action>
-                        <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>file://metro360:/store.xml</param>
-                    </onclick>
-                </slot>
-            </slotgroup>
-
-            <!-- Slot 3: Recent -->
+            <!-- Slot 2: Recent -->
             <slotgroup>
                 <slot>
                     <name>Recent</name>
@@ -186,13 +243,44 @@
                     </onclick>
                 </slot>
             </slotgroup>
+
+            <!-- Slot 3: Store -->
+            <slotgroup>
+                <slot>
+                    <name>Store</name>
+                    <description>Магазин</description>
+                    <vui>
+                        <visiblephrase>Магазин</visiblephrase>
+                        <phrase>Магазин</phrase>
+                        <responsetype>SceneNavigate</responsetype>
+                    </vui>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_Marketplace.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>metro360_store.xml</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 4: Disc in Tray -->
+            <slotgroup>
+                <slot>
+                    <definitionpath>slot://DiscInTray</definitionpath>
+                </slot>
+            </slotgroup>
         </channeldef>
     </channel>
 
     <!-- APPS HUB -->
     <channel>
         <id>APPS</id>
-        <channeldef layouttemplate="epix://TemplateOffline1HD.xur">
+        <channeldef layouttemplate="epix://template6hd.xur">
             <description>%EvResStr(IDS_CHANNEL_APPS_VUI_DISPLAY)%</description>
             <vui>
                 <phrase>%EvResStr(IDS_CHANNEL_APPS_VUI_PRON)%</phrase>
@@ -211,7 +299,7 @@
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
-                        <param>common://ico_64x_apps.png</param>
+                        <param>common://ico_64x_Apps.png</param>
                     </deepasset>
                     <onclick>
                         <button>A</button>
@@ -222,33 +310,101 @@
                 </slot>
             </slotgroup>
 
-            <!-- Slot 2: Store -->
+            <!-- Slot 2: DashLaunch -->
             <slotgroup>
                 <slot>
-                    <name>Store</name>
-                    <description>Store</description>
-                    <vui>
-                        <visiblephrase>Store</visiblephrase>
-                        <phrase>Store</phrase>
-                        <responsetype>SceneNavigate</responsetype>
-                    </vui>
+                    <name>DashLaunch</name>
+                    <description>DashLaunch</description>
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
-                        <param>common://ico_64x_marketplace.png</param>
+                        <param>common://ico_64x_Setting.png</param>
                     </deepasset>
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>file://metro360:/store.xml</param>
+                        <cmd>EcLaunchLocalTitle</cmd>
+                        <param>hdd1:\Apps\DashLaunch\DashLaunch\default.xex</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 3: Omni360 -->
+            <slotgroup>
+                <slot>
+                    <name>Omni360</name>
+                    <description>Omni360</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_Manage.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcLaunchLocalTitle</cmd>
+                        <param>hdd1:\Utils\Omni360.xex</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 4: Video -->
+            <slotgroup>
+                <slot>
+                    <name>Video</name>
+                    <description>Видео</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_video.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToVideoLibrary</cmd>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 5: Music -->
+            <slotgroup>
+                <slot>
+                    <name>Music</name>
+                    <description>Музыка</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_SongFile.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToMusicLibrary</cmd>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 6: Pictures -->
+            <slotgroup>
+                <slot>
+                    <name>Pictures</name>
+                    <description>Изображения</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_pic.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToPictureLibrary</cmd>
                     </onclick>
                 </slot>
             </slotgroup>
         </channeldef>
     </channel>
 
-    <!-- SETTINGS HUB -->
+    <!-- SETTINGS HUB: 8 active tiles (no dead Account/Privacy/Kinect placeholders) -->
     <channel>
         <id>SETTINGS</id>
         <channeldef layouttemplate="epix://template6hd.xur">
@@ -281,11 +437,50 @@
                 </slot>
             </slotgroup>
 
-            <!-- Slot 2: Profile -->
+            <!-- Slot 2: Storage -->
             <slotgroup>
                 <slot showcontrollerrequired="Yes">
-                    <name>Profile (Enabled)</name>
-                    <condition>EcoUserSignedIn()</condition>
+                    <name>Storage</name>
+                    <description>Хранилище</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_AllDevices.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToSceneInApp</cmd>
+                        <param>Memory.xzp</param>
+                        <param2>DeviceSelector.xur</param2>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 3: Network -->
+            <slotgroup>
+                <slot showcontrollerrequired="Yes">
+                    <name>Network</name>
+                    <description>Сеть</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_network.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToSceneInApp</cmd>
+                        <param>Network.xzp</param>
+                        <param2>NetworkMain.xur</param2>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 4: Profile -->
+            <slotgroup>
+                <slot showcontrollerrequired="Yes">
+                    <name>Profile</name>
                     <description>%EvResStr(IDS_SLOT_SETTINGS_PROFILE_VUI_DISPLAY)%</description>
                     <vui>
                         <visiblephrase>%EvResStr(IDS_SLOT_SETTINGS_PROFILE_VUI_DISPLAY_ALT)%</visiblephrase>
@@ -304,30 +499,9 @@
                         <cmd>EcShowGamerCard</cmd>
                     </onclick>
                 </slot>
-                <slot showcontrollerrequired="Yes">
-                    <name>Profile (Disabled)</name>
-                    <description>%EvResStr(IDS_SLOT_SETTINGS_PROFILE_VUI_DISPLAY)%</description>
-                    <vui>
-                        <visiblephrase>%EvResStr(IDS_SLOT_SETTINGS_PROFILE_VUI_DISPLAY_ALT)%</visiblephrase>
-                        <phrase>%EvResStr(IDS_SLOT_SETTINGS_PROFILE_VUI_PRON)%</phrase>
-                        <responsetype>RequestYesNo</responsetype>
-                        <message>%EvComResStr(IDS_CONTROLLER_REQUIRED_VUI_MESSAGE)%</message>
-                    </vui>
-                    <deepasset>
-                        <format>EpixScene</format>
-                        <path>EsLiveTile</path>
-                        <param>common://ico_64x_pic.png</param>
-                    </deepasset>
-                    <metadata>
-                        <property>
-                            <name>enabled</name>
-                            <value>no</value>
-                        </property>
-                    </metadata>
-                </slot>
             </slotgroup>
 
-            <!-- Slot 3: Preferences -->
+            <!-- Slot 5: Preferences -->
             <slotgroup>
                 <slot showcontrollerrequired="Yes">
                     <name>Preferences</name>
@@ -341,7 +515,7 @@
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
-                        <param>common://ico_64x_settingspreferences.png</param>
+                        <param>common://ico_64x_SettingsPreferences.png</param>
                     </deepasset>
                     <onclick>
                         <button>A</button>
@@ -351,7 +525,7 @@
                 </slot>
             </slotgroup>
 
-            <!-- Slot 4: Family -->
+            <!-- Slot 6: Family -->
             <slotgroup>
                 <slot showcontrollerrequired="Yes">
                     <name>Family</name>
@@ -375,7 +549,26 @@
                 </slot>
             </slotgroup>
 
-            <!-- Slot 5: Turn Off -->
+            <!-- Slot 7: Reboot -->
+            <slotgroup>
+                <slot>
+                    <name>Reboot</name>
+                    <description>Перезагрузка</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_Setting.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcLaunchLocalTitle</cmd>
+                        <param>@reboot</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+
+            <!-- Slot 8: Turn Off -->
             <slotgroup>
                 <slot>
                     <name>Turn Off</name>
@@ -389,7 +582,7 @@
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
-                        <param>common://ico_64x_turnoff.png</param>
+                        <param>common://ico_64x_TurnOff.png</param>
                     </deepasset>
                     <onclick>
                         <button>A</button>

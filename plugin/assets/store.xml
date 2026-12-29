@@ -3,20 +3,20 @@
     <id>metro360store</id>
     <defaultchannelid>FEATURED</defaultchannelid>
 
-    <!-- Native Metro UI Store Hub (Stage 1 shell; Stage 2 populates dynamically via BearSSL/TLS 1.2) -->
+    <!-- Native Metro Store shell (4x2 layout; dynamic catalog comes in Stage 2) -->
     <channel>
         <id>FEATURED</id>
-        <channeldef layouttemplate="epix://TemplateOffline1HD.xur">
-            <description>Featured</description>
+        <channeldef layouttemplate="epix://template6hd.xur">
+            <description>Популярное</description>
 
             <slotgroup>
                 <slot>
                     <name>Back</name>
-                    <description>Back</description>
+                    <description>Назад</description>
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
-                        <param>common://ico_64x_console.png</param>
+                        <param>common://ico_64x_Back.png</param>
                     </deepasset>
                     <onclick>
                         <button>A</button>
@@ -29,11 +29,11 @@
             <slotgroup>
                 <slot>
                     <name>Catalog</name>
-                    <description>Catalog (Coming in Stage 2)</description>
+                    <description>Каталог (скоро)</description>
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
-                        <param>common://ico_64x_marketplace.png</param>
+                        <param>common://ico_64x_Marketplace.png</param>
                     </deepasset>
                     <metadata>
                         <property>
@@ -47,17 +47,18 @@
     </channel>
 
     <channel>
-        <id>HOMEBREW</id>
-        <channeldef layouttemplate="epix://TemplateOffline1HD.xur">
-            <description>Homebrew</description>
+        <id>GAMES</id>
+        <channeldef layouttemplate="epix://template6hd.xur">
+            <description>Игры</description>
+
             <slotgroup>
                 <slot>
                     <name>Back</name>
-                    <description>Back</description>
+                    <description>Назад</description>
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
-                        <param>common://ico_64x_apps.png</param>
+                        <param>common://ico_64x_Back.png</param>
                     </deepasset>
                     <onclick>
                         <button>A</button>
@@ -70,17 +71,18 @@
     </channel>
 
     <channel>
-        <id>THEMES</id>
-        <channeldef layouttemplate="epix://TemplateOffline1HD.xur">
-            <description>Themes</description>
+        <id>HOMEBREW</id>
+        <channeldef layouttemplate="epix://template6hd.xur">
+            <description>Homebrew</description>
+
             <slotgroup>
                 <slot>
                     <name>Back</name>
-                    <description>Back</description>
+                    <description>Назад</description>
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
-                        <param>common://ico_64x_pic.png</param>
+                        <param>common://ico_64x_Back.png</param>
                     </deepasset>
                     <onclick>
                         <button>A</button>
