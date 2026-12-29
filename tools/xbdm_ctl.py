@@ -82,7 +82,10 @@ class XbdmClient:
                     break
                 self.sock.sendall(chunk)
                 sent += len(chunk)
-        return f"Sent {sent} bytes to {remote_path}"
+        done = self.readline()
+        if not done.startswith("200-"):
+            raise RuntimeError(f"sendfile did not complete cleanly: {done}")
+        return f"Sent {sent} bytes to {remote_path} ({done})"
 
 
 def parse_hex_int(value: str) -> int:
