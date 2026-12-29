@@ -2,8 +2,6 @@
 <manifest>
     <id>nuihub</id>
     <defaultchannelid>HOME</defaultchannelid>
-
-    <!-- HOME -->
     <channel>
         <id>HOME</id>
         <channeldef layouttemplate="epix://template6hd.xur">
@@ -25,8 +23,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_mygames.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -76,8 +74,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>applibrary:_LibraryType=apps;</param>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_myapps.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -135,8 +133,6 @@
             </slotgroup>
         </channeldef>
     </channel>
-
-    <!-- GAMES -->
     <channel>
         <id>GAMES</id>
         <metadata>
@@ -149,23 +145,6 @@
             <description>игры</description>
             <slotgroup>
                 <slot>
-                    <name>My Games Plus</name>
-                    <description>Мои игры+</description>
-                    <deepasset>
-                        <format>EpixScene</format>
-                        <path>EsLiveTile</path>
-                        <param>common://ico_64x_games.png</param>
-                    </deepasset>
-                    <onclick>
-                        <button>A</button>
-                        <action>EpixCmd</action>
-                        <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>epix://metro360_mygames.xml</param>
-                    </onclick>
-                </slot>
-            </slotgroup>
-            <slotgroup>
-                <slot>
                     <name>My Games</name>
                     <description>Мои игры</description>
                     <deepasset>
@@ -176,8 +155,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_mygames.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -232,8 +211,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_mygames.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -257,8 +236,6 @@
             </slotgroup>
         </channeldef>
     </channel>
-
-    <!-- APPS -->
     <channel>
         <id>APPS</id>
         <channeldef layouttemplate="epix://template6hd.xur">
@@ -267,23 +244,6 @@
                 <slot>
                     <name>Apps</name>
                     <description>Приложения</description>
-                    <deepasset>
-                        <format>EpixScene</format>
-                        <path>EsLiveTile</path>
-                        <param>common://ico_64x_Apps.png</param>
-                    </deepasset>
-                    <onclick>
-                        <button>A</button>
-                        <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>applibrary:_LibraryType=apps;</param>
-                    </onclick>
-                </slot>
-            </slotgroup>
-            <slotgroup>
-                <slot>
-                    <name>My Apps Plus</name>
-                    <description>Приложения+</description>
                     <deepasset>
                         <format>EpixScene</format>
                         <path>EsLiveTile</path>
@@ -381,8 +341,6 @@
             </slotgroup>
         </channeldef>
     </channel>
-
-    <!-- SETTINGS -->
     <channel>
         <id>SETTINGS</id>
         <channeldef layouttemplate="epix://template6hd.xur">

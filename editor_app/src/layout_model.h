@@ -8,7 +8,7 @@ enum {
     kMaxSlots        = 12,
     kMaxTemplates    = 6,
     kMaxIcons        = 68,
-    kMaxActions      = 24,
+    kMaxActions      = 23,
     kMaxPresets      = 28,
     kMaxXexEntries   = 64,
     kMaxLibraryItems = 64,

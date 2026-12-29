@@ -150,12 +150,11 @@ const IconDef kIcons[kMaxIcons] = {
 };
 
 const ActionPreset kActions[kMaxActions] = {
-    {"disc",     "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", true, "slot://DiscInTray", "", "", "", "common://ico_64x_installedgame.png", "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", "DiscInTray", false},
-    {"games",    "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B (\xD1\x81\xD0\xB8\xD1\x81\xD1\x82.)", "My Games (Stock)", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", "My Games", false},
-    {"mygames",  "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B+ (\xD0\xBE\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB8)", "My Games+ (Covers)", false, "", "EcNavToLocalEpixManifest", "epix://metro360_mygames.xml", "", "common://ico_64x_games.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B+", "My Games+", "MyGamesPlus", false},
-    {"myapps",   "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F+ (\xD0\xBE\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB8)", "My Apps+ (Covers)", false, "", "EcNavToLocalEpixManifest", "epix://metro360_myapps.xml", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F+", "My Apps+", "MyAppsPlus", false},
-    {"recent",   "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", false, "", "EcNavToURI", "contentlibrary:_SlotCount=10;SortOrder=2;_Launch=true;_Quickplay", "", "common://ico_64x_clock.png", "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", "Recent", false},
-    {"apps",     "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", false, "", "EcNavToURI", "applibrary:_LibraryType=apps;", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", "Apps", false},
+    {"disc",       "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", true, "slot://DiscInTray", "", "", "", "common://ico_64x_installedgame.png", "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", "DiscInTray", false},
+    {"games",      "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", false, "", "EcNavToLocalEpixManifest", "epix://metro360_mygames.xml", "", "common://ico_64x_controller.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", "My Games", false},
+    {"stockgames", "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB1\xD0\xB8\xD0\xB1\xD0\xBB\xD0\xB8\xD0\xBE\xD1\x82\xD0\xB5\xD0\xBA\xD0\xB0 \xD0\xB8\xD0\xB3\xD1\x80", "Stock Games Library", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_games.png", "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB1\xD0\xB8\xD0\xB1\xD0\xBB\xD0\xB8\xD0\xBE\xD1\x82\xD0\xB5\xD0\xBA\xD0\xB0", "Stock Library", "StockGames", false},
+    {"recent",     "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", false, "", "EcNavToURI", "contentlibrary:_SlotCount=10;SortOrder=2;_Launch=true;_Quickplay", "", "common://ico_64x_clock.png", "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", "Recent", false},
+    {"apps",       "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", false, "", "EcNavToLocalEpixManifest", "epix://metro360_myapps.xml", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", "Apps", false},
     {"store",    "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD Metro360", "Metro360 Store", false, "", "EcNavToLocalEpixManifest", "epix://metro360_store.xml", "", "common://ico_64x_Marketplace.png", "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD", "Store", "Store", false},
     {"layouts",  "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4\xD0\xB0", "Dashboard Layout", false, "", "EcNavToLocalEpixManifest", "epix://metro360_layouts.xml", "", "common://ico_64x_changeTheme.png", "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4\xD0\xB0", "Dashboard Layout", "Layouts", false},
     {"editor",   "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0", "Layout Editor", false, "", "EcLaunchLocalTitle", "hdd1:\\Plugins\\metro360\\editor\\MetroLayoutEditor.xex", "", "common://ico_64x_addEditText.png", "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0", "Layout Editor", "LayoutEditor", false},
@@ -1499,19 +1498,11 @@ static bool WriteOneHubManifest(const char* kind, const LibraryEntry* items, int
             bk.enabled = true;
 
             DashSlot& u2 = ch.slots[ch.slot_count++];
-            if (is_games) {
-                CopyStr(u2.name, sizeof(u2.name), "StockLibrary");
-                CopyStr(u2.description, sizeof(u2.description), is_ru ? "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB1\xD0\xB8\xD0\xB1\xD0\xBB\xD0\xB8\xD0\xBE\xD1\x82\xD0\xB5\xD0\xBA\xD0\xB0" : "Stock Library");
-                CopyStr(u2.icon, sizeof(u2.icon), "common://ico_64x_controller.png");
-                CopyStr(u2.cmd, sizeof(u2.cmd), "EcNavToURI");
-                CopyStr(u2.param, sizeof(u2.param), "gameslibrary:_RootTitle=%slot_description%;");
-            } else {
-                CopyStr(u2.name, sizeof(u2.name), "LayoutEditor");
-                CopyStr(u2.description, sizeof(u2.description), is_ru ? "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0" : "Layout Editor");
-                CopyStr(u2.icon, sizeof(u2.icon), "common://ico_64x_addEditText.png");
-                CopyStr(u2.cmd, sizeof(u2.cmd), "EcLaunchLocalTitle");
-                CopyStr(u2.param, sizeof(u2.param), "hdd1:\\Plugins\\metro360\\editor\\MetroLayoutEditor.xex");
-            }
+            CopyStr(u2.name, sizeof(u2.name), is_games ? "ManageGames" : "ManageApps");
+            CopyStr(u2.description, sizeof(u2.description), is_ru ? "+ \xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C / \xD0\x9E\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB8" : "+ Manage / Covers");
+            CopyStr(u2.icon, sizeof(u2.icon), "common://ico_64x_addEditText.png");
+            CopyStr(u2.cmd, sizeof(u2.cmd), "EcLaunchLocalTitle");
+            CopyStr(u2.param, sizeof(u2.param), is_games ? "@edit:games" : "@edit:apps");
             u2.enabled = true;
         }
 

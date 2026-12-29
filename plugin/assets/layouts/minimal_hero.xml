@@ -2,8 +2,6 @@
 <manifest>
     <id>nuihub</id>
     <defaultchannelid>HOME</defaultchannelid>
-
-    <!-- HOME -->
     <channel>
         <id>HOME</id>
         <channeldef layouttemplate="epix://Template16HD.xur">
@@ -20,8 +18,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_mygames.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -82,8 +80,6 @@
             </slotgroup>
         </channeldef>
     </channel>
-
-    <!-- GAMES -->
     <channel>
         <id>GAMES</id>
         <metadata>
@@ -106,8 +102,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_mygames.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -162,15 +158,13 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_mygames.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
         </channeldef>
     </channel>
-
-    <!-- APPS -->
     <channel>
         <id>APPS</id>
         <channeldef layouttemplate="epix://Template16HD.xur">
@@ -187,8 +181,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToURI</cmd>
-                        <param>applibrary:_LibraryType=apps;</param>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_myapps.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -260,8 +254,6 @@
             </slotgroup>
         </channeldef>
     </channel>
-
-    <!-- SETTINGS -->
     <channel>
         <id>SETTINGS</id>
         <channeldef layouttemplate="epix://template6hd.xur">

@@ -284,30 +284,15 @@ public static class LayoutXmlCodec
                     Cmd = "EcNavBack",
                     Enabled = true,
                 });
-                if (isGames)
+                ch.Slots.Add(new DashSlot
                 {
-                    ch.Slots.Add(new DashSlot
-                    {
-                        Name = "StockLibrary",
-                        Description = lang == AppLang.Ru ? "Системная библиотека" : "Stock Library",
-                        Icon = "common://ico_64x_controller.png",
-                        Cmd = "EcNavToURI",
-                        Param = "gameslibrary:_RootTitle=%slot_description%;",
-                        Enabled = true,
-                    });
-                }
-                else
-                {
-                    ch.Slots.Add(new DashSlot
-                    {
-                        Name = "LayoutEditor",
-                        Description = lang == AppLang.Ru ? "Редактор макета" : "Layout Editor",
-                        Icon = "common://ico_64x_addEditText.png",
-                        Cmd = "EcLaunchLocalTitle",
-                        Param = @"hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex",
-                        Enabled = true,
-                    });
-                }
+                    Name = isGames ? "ManageGames" : "ManageApps",
+                    Description = lang == AppLang.Ru ? "+ Добавить / Обложки" : "+ Manage / Covers",
+                    Icon = "common://ico_64x_addEditText.png",
+                    Cmd = "EcLaunchLocalTitle",
+                    Param = isGames ? "@edit:games" : "@edit:apps",
+                    Enabled = true,
+                });
             }
 
             int take = pageIdx == 1 ? 6 : 8;

@@ -494,6 +494,16 @@ static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DW
             XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
             return 0;
         }
+        if (_strnicmp(param1, "@edit:", 6) == 0) {
+            const char* mode = param1 + 6;
+            const char* target_mode = (_stricmp(mode, "apps") == 0) ? "apps" : "games";
+            LinkMount("metro360:", kPluginDeviceDir);
+            LinkMount("hdd1:", kHddRootDevice);
+            WriteTextFileA("metro360:\\editor_mode.txt", target_mode);
+            PluginLog("opening library editor in '%s' mode...", target_mode);
+            XLaunchNewImage("hdd1:\\Plugins\\metro360\\editor\\MetroLayoutEditor.xex", 0);
+            return 0;
+        }
         if (_strnicmp(param1, "@stfs:", 6) == 0) {
             const char* raw_path = param1 + 6;
             char nt_path[280];
