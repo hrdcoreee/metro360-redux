@@ -19,8 +19,6 @@
 namespace {
 
 const WORD  kTargetBuild       = 17559;
-const DWORD kDashTitleId       = 0xFFFE07D1u;
-const DWORD kOrdGetTitleId     = 463;  // XamGetCurrentTitleId
 
 // Verified addresses in dash.xex 2.0.17559.0 (base 0x92000000)
 const ULONG kAddrXuiLoadFull   = 0x92201290u;
@@ -52,12 +50,9 @@ const char* kPluginDeviceDir   = "\\Device\\Harddisk0\\Partition1\\Plugins\\metr
 const char* kLogPath           = "metro360:\\metro360.log";
 const char* kCustomHomePath    = "metro360:\\dashhome.xml";
 
-typedef DWORD (*XamGetCurrentTitleIdFn)();
 typedef LONG  (*XuiLoadFullFn)(LPCWSTR uri, void* out_ptr, DWORD arg3);
 typedef LONG  (*ExecEpixFn)(void* self, void* params, DWORD cmd_id, DWORD arg4, DWORD arg5);
 
-static XamGetCurrentTitleIdFn g_get_title_id = NULL;
-static volatile LONG          g_dash_hooked  = 0;
 static volatile LONG          g_running      = 1;
 
 // Executable .text trampoline slots (24 NOPs = 96 bytes each; plenty for 4 relocated instructions + jump).
@@ -215,12 +210,7 @@ static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DW
 }
 
 static bool InstallDashHooks() {
-    HANDLE hDash = NULL;
-    if (XexGetModuleHandle("dash.xex", &hDash) != 0 || hDash == NULL) {
-        return false;
-    }
-
-    PluginLog("dash.xex detected (handle=0x%08lX), installing hooks...", reinterpret_cast<ULONG>(hDash));
+    PluginLog("dash.xex signature matched at 0x%08lX, installing hooks...", kAddrXuiLoadFull);
 
     bool ok_load = metro360::InstallDetour4(
         kAddrXuiLoadFull, kExpXuiLoadFull,
@@ -264,24 +254,13 @@ static DWORD WINAPI MonitorThread(LPVOID) {
     (void)keep2;
 
     while (g_running) {
-        if (!g_get_title_id) {
-            g_get_title_id = reinterpret_cast<XamGetCurrentTitleIdFn>(ResolveXamProc(kOrdGetTitleId));
+        // Direct RAM signature check is reliable across both Flash and SystemExtPartition dash.xex.
+        // Once patched, VerifyWords returns false until dash.xex is reloaded from scratch.
+        if (metro360::VerifyWords(kAddrXuiLoadFull, kExpXuiLoadFull, 4)) {
+            LinkMount("metro360:", kPluginDeviceDir);
+            InstallDashHooks();
         }
-        if (g_get_title_id) {
-            DWORD tid = g_get_title_id();
-            if (tid == kDashTitleId) {
-                if (!g_dash_hooked) {
-                    // Re-link in case dash mount namespace refreshed.
-                    LinkMount("metro360:", kPluginDeviceDir);
-                    if (InstallDashHooks()) {
-                        g_dash_hooked = 1;
-                    }
-                }
-            } else if (g_dash_hooked) {
-                g_dash_hooked = 0;
-            }
-        }
-        Sleep(250);
+        Sleep(10);
     }
     return 0;
 }
