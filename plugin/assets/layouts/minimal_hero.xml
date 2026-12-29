@@ -60,7 +60,7 @@
                         <button>A</button>
                         <action>EpixCmd</action>
                         <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>metro360_store.xml</param>
+                        <param>epix://metro360_store.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -141,7 +141,7 @@
                         <button>A</button>
                         <action>EpixCmd</action>
                         <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>metro360_store.xml</param>
+                        <param>epix://metro360_store.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -295,7 +295,7 @@
                         <button>A</button>
                         <action>EpixCmd</action>
                         <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>metro360_layouts.xml</param>
+                        <param>epix://metro360_layouts.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>

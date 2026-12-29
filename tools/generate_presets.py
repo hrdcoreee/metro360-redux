@@ -33,7 +33,7 @@ def _common_recent_slot():
 
 
 def _common_store_slot():
-    return make_slot("Store", "Магазин", "common://ico_64x_Marketplace.png", "EcNavToLocalEpixManifest", "metro360_store.xml")
+    return make_slot("Store", "Магазин", "common://ico_64x_Marketplace.png", "EcNavToLocalEpixManifest", "epix://metro360_store.xml")
 
 
 def _common_apps_slot():
@@ -53,7 +53,7 @@ def _common_system_slot():
 
 
 def _common_layouts_slot():
-    return make_slot("Layouts", "Макет дашборда", "common://ico_64x_changeTheme.png", "EcNavToLocalEpixManifest", "metro360_layouts.xml")
+    return make_slot("Layouts", "Макет дашборда", "common://ico_64x_changeTheme.png", "EcNavToLocalEpixManifest", "epix://metro360_layouts.xml")
 
 
 def _common_profile_slot():
