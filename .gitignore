@@ -1,0 +1,41 @@
+# Xbox 360 system binaries & proprietary dashboard assets
+*.xex
+*.lex
+*.xzp
+*.xtt
+*.xttp1
+*.xus
+*.xur
+*.bin
+*.xcp
+$SystemUpdate/
+
+# Build outputs & compiled artifacts
+*.exe
+*.dll
+*.pdb
+*.lib
+*.obj
+*.ilk
+*.exp
+*.ipdb
+*.iobj
+build/
+out/
+bin/
+obj/
+Debug/
+Release/
+RelWithDebInfo/
+logs/
+
+# IDE & local environment files
+.vs/
+.vscode/
+*.user
+*.suo
+*.vcxproj.user
+
+# Local runtime configs (keep *.example.* tracked)
+config.ini
+catalog.json
