@@ -6,6 +6,7 @@
 
 #include "net_sync.h"
 #include "kernel_ext.h"
+#include "accent.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -475,6 +476,38 @@ static void HandleClient(SOCKET client) {
             SendLine(client, "OK\n");
             SyncLog("RELOAD requested -> reloading dash.xex");
             need_reload = true;
+        } else if (_stricmp(line, "GET_ACCENT") == 0) {
+            char hex[7];
+            metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
+            char resp[32];
+            _snprintf(resp, sizeof(resp) - 1, "OK %s\n", hex);
+            resp[sizeof(resp) - 1] = '\0';
+            SendLine(client, resp);
+        } else if (_strnicmp(line, "PUT_ACCENT ", 11) == 0) {
+            char hex_arg[32];
+            char mode_arg[16];
+            hex_arg[0] = '\0';
+            mode_arg[0] = '\0';
+            int nargs = sscanf(line + 11, "%31s %15s", hex_arg, mode_arg);
+            ULONG rgb = metro360::kDefaultAccentRgb;
+            if (nargs < 1 || !metro360::ParseHexRgb(hex_arg, &rgb)) {
+                SendLine(client, "ERR BAD_COLOR\n");
+            } else if (!metro360::SaveAccentToDisk(rgb)) {
+                SendLine(client, "ERR IO_WRITE\n");
+            } else {
+                char hex[7];
+                metro360::FormatHexRgb(rgb, hex);
+                char resp[32];
+                _snprintf(resp, sizeof(resp) - 1, "OK %s\n", hex);
+                resp[sizeof(resp) - 1] = '\0';
+                SendLine(client, resp);
+                if (nargs >= 2 && _stricmp(mode_arg, "RELOAD") == 0) {
+                    SyncLog("PUT_ACCENT %s -> reloading dash.xex", hex);
+                    need_reload = true;
+                } else {
+                    SyncLog("PUT_ACCENT %s", hex);
+                }
+            }
         } else {
             SendLine(client, "ERR UNKNOWN_CMD\n");
         }
@@ -611,10 +644,12 @@ static DWORD WINAPI SyncServerThread(LPVOID) {
                 if (strncmp(dbuf, "METRO360_DISCOVER", 17) == 0) {
                     char active[72];
                     ReadActiveLayout(active, sizeof(active));
-                    char reply[160];
+                    char hex[7];
+                    metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
+                    char reply[200];
                     _snprintf(reply, sizeof(reply) - 1,
-                              "METRO360_HELLO|ver=1|build=17559|active=%s|port=%u\n",
-                              active, static_cast<unsigned>(metro360::kLayoutSyncPort));
+                              "METRO360_HELLO|ver=1|build=17559|active=%s|accent=%s|port=%u\n",
+                              active, hex, static_cast<unsigned>(metro360::kLayoutSyncPort));
                     reply[sizeof(reply) - 1] = '\0';
                     NetDll_sendto(kCallerSysApp, udp_srv, reply, static_cast<int>(strlen(reply)), 0,
                                   reinterpret_cast<const sockaddr*>(&peer), plen);

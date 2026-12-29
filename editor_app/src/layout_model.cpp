@@ -855,12 +855,24 @@ int ScanPresets(PresetInfo* out_list, int max_count) {
     return count;
 }
 
-bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path) {
+bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path, ULONG accent_rgb) {
     (void)title;
     if (!m || !out_path) return false;
     const int W = 512, H = 512;
     unsigned char* img = static_cast<unsigned char*>(malloc(W * H * 3));
     if (!img) return false;
+
+    AccentPalette pal;
+    ComputeAccentPalette(accent_rgb, &pal);
+    const unsigned char ar = static_cast<unsigned char>((pal.tile_top >> 16) & 0xFF);
+    const unsigned char ag = static_cast<unsigned char>((pal.tile_top >> 8)  & 0xFF);
+    const unsigned char ab = static_cast<unsigned char>( pal.tile_top        & 0xFF);
+    const unsigned char fr = static_cast<unsigned char>((pal.focus_mid >> 16) & 0xFF);
+    const unsigned char fg = static_cast<unsigned char>((pal.focus_mid >> 8)  & 0xFF);
+    const unsigned char fb = static_cast<unsigned char>( pal.focus_mid        & 0xFF);
+    const unsigned char sr_c = static_cast<unsigned char>((pal.sheen >> 16) & 0xFF);
+    const unsigned char sg_c = static_cast<unsigned char>((pal.sheen >> 8)  & 0xFF);
+    const unsigned char sb_c = static_cast<unsigned char>( pal.sheen        & 0xFF);
 
     // Dark Metro card gradient
     for (int y = 0; y < H; ++y) {
@@ -870,7 +882,7 @@ bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const cha
         unsigned char b = static_cast<unsigned char>(43.0f - 26.0f * t);
         FillRectRGB(img, W, H, 0, y, W, y + 1, r, g, b);
     }
-    FillRectRGB(img, W, H, 0, 0, W, 10, 16, 124, 16);
+    FillRectRGB(img, W, H, 0, 0, W, 10, ar, ag, ab);
 
     // Miniature 16:9 screen
     const int sx = 28, sy = 88, sw = 456, sh = 256;
@@ -912,11 +924,15 @@ bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const cha
                 if (!ch->slots[i].enabled) {
                     FillRectRGB(img, W, H, rx0, ry0, rx1, ry1, 96, 104, 98);
                 } else if (i == 0) {
-                    FillRectRGB(img, W, H, rx0, ry0, rx1, ry1, 34, 162, 32);
+                    FillRectRGB(img, W, H, rx0, ry0, rx1, ry1, fr, fg, fb);
                 } else {
-                    FillRectRGB(img, W, H, rx0, ry0, rx1, ry1, 16, 124, 16);
+                    FillRectRGB(img, W, H, rx0, ry0, rx1, ry1, ar, ag, ab);
                 }
-                FillRectRGB(img, W, H, rx0, ry0, rx1, ry0 + 2, 118, 218, 94);
+                if (ch->slots[i].enabled) {
+                    FillRectRGB(img, W, H, rx0, ry0, rx1, ry0 + 2, sr_c, sg_c, sb_c);
+                } else {
+                    FillRectRGB(img, W, H, rx0, ry0, rx1, ry0 + 2, 138, 144, 140);
+                }
                 int min_dim = ((rx1 - rx0) < (ry1 - ry0)) ? (rx1 - rx0) : (ry1 - ry0);
                 DrawMiniGlyphRGB(img, W, H, GlyphForSlot(&ch->slots[i]), (rx0 + rx1) / 2, (ry0 + ry1) / 2 - 4, min_dim / 5 + 2);
             } else {
@@ -972,7 +988,7 @@ bool SavePresetWithPreview(const char* id, const char* title, const DashManifest
     free(buf);
     if (!ok) return false;
 
-    RenderPresetPreviewJpeg(m, title ? title : safe_id, jpg_path);
+    RenderPresetPreviewJpeg(m, title ? title : safe_id, jpg_path, LoadAccentColor());
 
     PresetInfo list[kMaxPresets];
     int n = ScanPresets(list, kMaxPresets);
@@ -1016,4 +1032,105 @@ void SanitizeId(const char* in, char* out, size_t out_cap) {
         return;
     }
     out[j] = '\0';
+}
+
+namespace {
+
+const AccentPreset kAccentPresets[10] = {
+    { "107C10", 0x107C10u, "\xD0\x97\xD0\xB5\xD0\xBB\xD1\x91\xD0\xBD\xD1\x8B\xD0\xB9 Xbox",       "Xbox Green" },
+    { "0063B1", 0x0063B1u, "\xD0\x9A\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xBB\xD1\x8C\xD1\x82",             "Cobalt Blue" },
+    { "C42B1C", 0xC42B1Cu, "\xD0\x90\xD0\xBB\xD1\x8B\xD0\xB9 \xD0\xBA\xD1\x80\xD0\xB0\xD1\x81\xD0\xBD\xD1\x8B\xD0\xB9", "Crimson Red" },
+    { "744DA9", 0x744DA9u, "\xD0\xA4\xD0\xB8\xD0\xBE\xD0\xBB\xD0\xB5\xD1\x82\xD0\xBE\xD0\xB2\xD1\x8B\xD0\xB9", "Royal Purple" },
+    { "D83B01", 0xD83B01u, "\xD0\x9E\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB6\xD0\xB5\xD0\xB2\xD1\x8B\xD0\xB9", "Sunset Orange" },
+    { "008272", 0x008272u, "\xD0\x91\xD0\xB8\xD1\x80\xD1\x8E\xD0\xB7\xD0\xBE\xD0\xB2\xD1\x8B\xD0\xB9", "Emerald Teal" },
+    { "C239B3", 0xC239B3u, "\xD0\xA0\xD0\xBE\xD0\xB7\xD0\xBE\xD0\xB2\xD1\x8B\xD0\xB9",             "Neon Magenta" },
+    { "C19C00", 0xC19C00u, "\xD0\x97\xD0\xBE\xD0\xBB\xD0\xBE\xD1\x82\xD0\xBE",                     "Amber Gold" },
+    { "464EB8", 0x464EB8u, "\xD0\x98\xD0\xBD\xD0\xB4\xD0\xB8\xD0\xB3\xD0\xBE",                     "Midnight Indigo" },
+    { "525C68", 0x525C68u, "\xD0\x93\xD1\x80\xD0\xB0\xD1\x84\xD0\xB8\xD1\x82",                     "Graphite Slate" },
+};
+
+static int HexValEd(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+static unsigned char ClampByteI(int v) {
+    if (v < 0) return 0;
+    if (v > 255) return 255;
+    return static_cast<unsigned char>(v);
+}
+
+static DWORD PackArgb(unsigned a, int r, int g, int b) {
+    return ((a & 0xFFu) << 24) |
+           (static_cast<DWORD>(ClampByteI(r)) << 16) |
+           (static_cast<DWORD>(ClampByteI(g)) << 8) |
+            static_cast<DWORD>(ClampByteI(b));
+}
+
+}  // namespace
+
+const AccentPreset* GetAccentPresets(int* out_count) {
+    if (out_count) *out_count = 10;
+    return kAccentPresets;
+}
+
+void FormatAccentHex(ULONG rgb, char out[7]) {
+    static const char kHex[] = "0123456789ABCDEF";
+    rgb &= 0xFFFFFFu;
+    out[0] = kHex[(rgb >> 20) & 0xF];
+    out[1] = kHex[(rgb >> 16) & 0xF];
+    out[2] = kHex[(rgb >> 12) & 0xF];
+    out[3] = kHex[(rgb >> 8)  & 0xF];
+    out[4] = kHex[(rgb >> 4)  & 0xF];
+    out[5] = kHex[ rgb        & 0xF];
+    out[6] = '\0';
+}
+
+ULONG LoadAccentColor() {
+    char* buf = NULL;
+    DWORD sz = 0;
+    if (!LoadFileToBuffer("metro360:\\accent.txt", &buf, &sz) || !buf || sz < 6) {
+        if (buf) free(buf);
+        return 0x107C10u;
+    }
+    const char* s = buf;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') ++s;
+    if (*s == '#') ++s;
+    ULONG val = 0;
+    bool ok = true;
+    for (int i = 0; i < 6; ++i) {
+        int d = HexValEd(s[i]);
+        if (d < 0) { ok = false; break; }
+        val = (val << 4) | static_cast<ULONG>(d);
+    }
+    free(buf);
+    return ok ? (val & 0xFFFFFFu) : 0x107C10u;
+}
+
+bool SaveAccentColor(ULONG rgb) {
+    char hex[7];
+    FormatAccentHex(rgb, hex);
+    return WriteFileAtomic("metro360:\\accent.txt", hex, 6);
+}
+
+void ComputeAccentPalette(ULONG base_rgb, AccentPalette* out) {
+    if (!out) return;
+    const int r = static_cast<int>((base_rgb >> 16) & 0xFFu);
+    const int g = static_cast<int>((base_rgb >> 8)  & 0xFFu);
+    const int b = static_cast<int>( base_rgb        & 0xFFu);
+
+    out->tile_top    = PackArgb(255, r, g, b);
+    out->tile_bot    = PackArgb(255, (r * 86) / 100, (g * 86) / 100, (b * 86) / 100);
+    out->hero        = PackArgb(255, r + 10, g + 10, b + 10);
+    out->focus_top   = PackArgb(255, r + (255 - r) * 32 / 100, g + (255 - g) * 32 / 100, b + (255 - b) * 32 / 100);
+    out->focus_mid   = PackArgb(255, r + (255 - r) * 14 / 100, g + (255 - g) * 14 / 100, b + (255 - b) * 14 / 100);
+    out->focus_bot   = PackArgb(255, (r * 92) / 100, (g * 92) / 100, (b * 92) / 100);
+    out->sheen       = PackArgb(150, r + (255 - r) * 65 / 100, g + (255 - g) * 65 / 100, b + (255 - b) * 65 / 100);
+    out->badge       = PackArgb(255, r + (255 - r) * 42 / 100, g + (255 - g) * 42 / 100, b + (255 - b) * 42 / 100);
+    out->peek_top    = PackArgb(115, r + 6, g + 6, b + 6);
+    out->peek_bot    = PackArgb(115, (r * 92) / 100, (g * 92) / 100, (b * 92) / 100);
+    out->card_bg_top = PackArgb(255, 28 + (r * 16) / 255, 30 + (g * 16) / 255, 34 + (b * 16) / 255);
+    out->card_bg_bot = PackArgb(255, 18 + (r * 10) / 255, 20 + (g * 10) / 255, 23 + (b * 10) / 255);
 }

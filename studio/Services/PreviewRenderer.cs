@@ -29,9 +29,10 @@ public static class PreviewRenderer
         return s.TrimEnd() + "…";
     }
 
-    public static byte[] RenderCardJpeg(DashManifest model, string title = "", string subtitle = "", int size = 512, int quality = 92, AppLang? langOverride = null)
+    public static byte[] RenderCardJpeg(DashManifest model, string title = "", string subtitle = "", int size = 512, int quality = 92, AppLang? langOverride = null, string accentHex = "107C10")
     {
         var lang = langOverride ?? Loc.Current;
+        var pal = Catalog.DeriveTileColors(accentHex);
         var activeCh = model.Channels.FirstOrDefault(c =>
             c.Id.Equals(model.DefaultChannelId, StringComparison.OrdinalIgnoreCase))
             ?? model.Channels.FirstOrDefault()
@@ -53,14 +54,14 @@ public static class PreviewRenderer
             canvas.DrawRect(0, 0, size, size, bgPaint);
         }
 
-        // Top Xbox green accent bar
-        using (var accent = new SKPaint { Color = new SKColor(16, 124, 16) })
+        // Top accent bar
+        using (var accent = new SKPaint { Color = new SKColor(pal.R, pal.G, pal.B) })
             canvas.DrawRect(0, 0, size, 8, accent);
 
         var boldTf = GetFont(true);
         var regTf = GetFont(false);
 
-        using var badgePaint = new SKPaint { Color = new SKColor(138, 214, 108), TextSize = 20, IsAntialias = true, Typeface = boldTf };
+        using var badgePaint = new SKPaint { Color = new SKColor(pal.BadgeR, pal.BadgeG, pal.BadgeB), TextSize = 20, IsAntialias = true, Typeface = boldTf };
         using var countPaint = new SKPaint { Color = new SKColor(195, 200, 206), TextSize = 20, IsAntialias = true, Typeface = boldTf };
         using var subPaint = new SKPaint { Color = new SKColor(160, 166, 174), TextSize = 17, IsAntialias = true, Typeface = regTf };
 
@@ -141,12 +142,12 @@ public static class PreviewRenderer
                 tilePaint.Color = !sl.Enabled
                     ? new SKColor(98, 108, 102)
                     : i == 0
-                        ? new SKColor(32, 158, 30)
+                        ? new SKColor(pal.FocusMidR, pal.FocusMidG, pal.FocusMidB)
                         : r.Hero
-                            ? new SKColor(18, 138, 18)
-                            : new SKColor(16, 124, 16);
+                            ? new SKColor(pal.HeroR, pal.HeroG, pal.HeroB)
+                            : new SKColor(pal.R, pal.G, pal.B);
                 canvas.DrawRect(rect, tilePaint);
-                topLine.Color = sl.Enabled ? new SKColor(120, 220, 96) : new SKColor(135, 140, 136);
+                topLine.Color = sl.Enabled ? new SKColor(pal.SheenR, pal.SheenG, pal.SheenB) : new SKColor(135, 140, 136);
                 canvas.DrawLine(rect.Left, rect.Top, rect.Right, rect.Top, topLine);
 
                 // Vector glyph from SVG path

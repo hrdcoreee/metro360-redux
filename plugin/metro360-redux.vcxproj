@@ -64,6 +64,7 @@
     <ClInclude Include="src\kernel_ext.h" />
     <ClInclude Include="src\ppc_hook.h" />
     <ClInclude Include="src\net_sync.h" />
+    <ClInclude Include="src\accent.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="xex.xml" />

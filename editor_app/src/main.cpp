@@ -33,6 +33,7 @@ enum Mode {
     MODE_TABS,
     MODE_PRESETS,
     MODE_SAVE_MENU,
+    MODE_ACCENT,
 };
 
 enum KbdTarget {
@@ -57,6 +58,8 @@ static int           g_swap_src     = -1;
 static Mode          g_mode         = MODE_CANVAS;
 static int           g_modal_sel    = 0;
 static float         g_focus_anim[9];
+static ULONG         g_accent_rgb   = 0x107C10u;
+static ULONG         g_accent_backup = 0x107C10u;
 
 static PresetInfo    g_presets[kMaxPresets];
 static int           g_preset_count = 0;
@@ -297,6 +300,17 @@ static void UpdateLogic(const InputState& in) {
             g_modal_sel = 0;
             return;
         }
+        if (in.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) {
+            g_accent_backup = g_accent_rgb;
+            g_mode = MODE_ACCENT;
+            g_modal_sel = 0;
+            int acnt = 0;
+            const AccentPreset* ap = GetAccentPresets(&acnt);
+            for (int i = 0; i < acnt; ++i) {
+                if (ap[i].rgb == g_accent_rgb) g_modal_sel = i;
+            }
+            return;
+        }
         if (in.pressed & XINPUT_GAMEPAD_A) {
             if (g_swap_src >= 0) {
                 if (g_slot_idx < ch->slot_count) {
@@ -484,27 +498,94 @@ static void UpdateLogic(const InputState& in) {
     }
 
     if (g_mode == MODE_SAVE_MENU) {
-        const int cnt = 3;
+        const int cnt = 4;
         if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_CANVAS; return; }
         if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)   g_modal_sel = (g_modal_sel - 1 + cnt) % cnt;
         if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_modal_sel = (g_modal_sel + 1) % cnt;
         if (in.pressed & XINPUT_GAMEPAD_A) {
             if (g_modal_sel == 0) {
+                SaveAccentColor(g_accent_rgb);
                 ApplyAndExitToDash();
             } else if (g_modal_sel == 1) {
+                g_accent_backup = g_accent_rgb;
+                g_mode = MODE_ACCENT;
+                g_modal_sel = 0;
+                int acnt = 0;
+                const AccentPreset* ap = GetAccentPresets(&acnt);
+                for (int i = 0; i < acnt; ++i) {
+                    if (ap[i].rgb == g_accent_rgb) g_modal_sel = i;
+                }
+            } else if (g_modal_sel == 2) {
                 StartKeyboard(KBD_PRESET_NAME, in.active_user, "my_layout",
                               IsConsoleRussian() ? L"Имя пресета" : L"Preset Name",
                               IsConsoleRussian() ? L"Сохранить в Настройки -> Макет дашборда" : L"Save to Settings -> Dashboard Layout");
                 g_mode = MODE_CANVAS;
-            } else if (g_modal_sel == 2) {
+            } else if (g_modal_sel == 3) {
                 XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
             }
         }
+        return;
+    }
+
+    if (g_mode == MODE_ACCENT) {
+        int scnt = 0;
+        const AccentPreset* swatches = GetAccentPresets(&scnt);
+        if (in.pressed & XINPUT_GAMEPAD_B) {
+            g_accent_rgb = g_accent_backup;
+            g_mode = MODE_CANVAS;
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_A) {
+            if (SaveAccentColor(g_accent_rgb)) {
+                char hx[7];
+                FormatAccentHex(g_accent_rgb, hx);
+                char msg[96];
+                _snprintf(msg, sizeof(msg) - 1, LocStr("\xD0\xA6\xD0\xB2\xD0\xB5\xD1\x82 #%s \xD1\x81\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD1\x91\xD0\xBD", "Accent #%s saved"), hx);
+                msg[sizeof(msg) - 1] = '\0';
+                ShowToast(msg, 2200);
+            } else {
+                ShowToast(LocStr("\xD0\x9E\xD1\x88\xD0\xB8\xD0\xB1\xD0\xBA\xD0\xB0 \xD1\x81\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F!", "Save failed!"), 2000);
+            }
+            g_mode = MODE_CANVAS;
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_Y) {
+            SaveAccentColor(g_accent_rgb);
+            XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+            return;
+        }
+
+        if (g_modal_sel < 10) {
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_LEFT)  { g_modal_sel = (g_modal_sel % 5 == 0) ? (g_modal_sel + 4) : (g_modal_sel - 1); g_accent_rgb = swatches[g_modal_sel].rgb; }
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_RIGHT) { g_modal_sel = (g_modal_sel % 5 == 4) ? (g_modal_sel - 4) : (g_modal_sel + 1); g_accent_rgb = swatches[g_modal_sel].rgb; }
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)    { g_modal_sel = (g_modal_sel < 5) ? 12 : (g_modal_sel - 5); if (g_modal_sel < 10) g_accent_rgb = swatches[g_modal_sel].rgb; }
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN)  { g_modal_sel = (g_modal_sel < 5) ? (g_modal_sel + 5) : 10; if (g_modal_sel < 10) g_accent_rgb = swatches[g_modal_sel].rgb; }
+        } else {
+            int chan = g_modal_sel - 10;  // 0=R, 1=G, 2=B
+            int shift = (2 - chan) * 8;
+            int val = static_cast<int>((g_accent_rgb >> shift) & 0xFFu);
+            bool changed = false;
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)    { g_modal_sel = (g_modal_sel == 10) ? 5 : (g_modal_sel - 1); }
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN)  { g_modal_sel = (g_modal_sel == 12) ? 0 : (g_modal_sel + 1); }
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_LEFT)  { val -= 8; changed = true; }
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_RIGHT) { val += 8; changed = true; }
+            if (in.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)  { val -= 1; changed = true; }
+            if (in.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) { val += 1; changed = true; }
+            if (changed) {
+                if (val < 0) val = 0;
+                if (val > 255) val = 255;
+                g_accent_rgb = (g_accent_rgb & ~(0xFFu << shift)) | (static_cast<ULONG>(val) << shift);
+            }
+        }
+        return;
     }
 }
 
 static void RenderFrame() {
     g_gfx.BeginFrame();
+
+    AccentPalette pal;
+    ComputeAccentPalette(g_accent_rgb, &pal);
 
     // 1-in-1 Xbox 360 Metro studio sweep grey gradient backdrop
     g_gfx.GradV(0,   0, 1280, 290, ARGB(255, 52, 55, 58),  ARGB(255, 138, 142, 147), 28);
@@ -536,10 +617,10 @@ static void RenderFrame() {
 
     // Subtle carousel peek tiles on far left & right edges (exact stock dash.xex look!)
     if (g_mode == MODE_CANVAS) {
-        g_gfx.Rect(-96, 174, 130, 196, ARGB(110, 18, 130, 18));
-        g_gfx.Rect(-96, 374, 130, 196, ARGB(110, 16, 118, 16));
-        g_gfx.Rect(1246, 174, 130, 196, ARGB(110, 18, 130, 18));
-        g_gfx.Rect(1246, 374, 130, 196, ARGB(110, 16, 118, 16));
+        g_gfx.Rect(-96, 174, 130, 196, pal.peek_top);
+        g_gfx.Rect(-96, 374, 130, 196, pal.peek_bot);
+        g_gfx.Rect(1246, 174, 130, 196, pal.peek_top);
+        g_gfx.Rect(1246, 374, 130, 196, pal.peek_bot);
     }
 
     // Center live XUR8 tile grid (shifts left when Inspector is open)
@@ -582,20 +663,20 @@ static void RenderFrame() {
                     } else if (is_swap) {
                         g_gfx.GradV(x, y, w, h, ARGB(255, 238, 186, 36), ARGB(255, 178, 122, 14), 10);
                     } else if (is_sel) {
-                        // Signature glossy Xbox 360 focused green sheen (two-stop gradient, zero neon box!)
-                        g_gfx.GradV(x, y, w, h * 0.55f, ARGB(255, 50, 214, 36), ARGB(255, 19, 164, 18), 10);
-                        g_gfx.GradV(x, y + h * 0.55f, w, h * 0.45f, ARGB(255, 19, 164, 18), ARGB(255, 10, 128, 10), 8);
-                        g_gfx.Rect(x, y, w, 1.5f, ARGB(140, 190, 255, 170));
+                        // Signature glossy Xbox 360 focused accent sheen (two-stop gradient, zero neon box!)
+                        g_gfx.GradV(x, y, w, h * 0.55f, pal.focus_top, pal.focus_mid, 10);
+                        g_gfx.GradV(x, y + h * 0.55f, w, h * 0.45f, pal.focus_mid, pal.focus_bot, 8);
+                        g_gfx.Rect(x, y, w, 1.5f, pal.sheen);
                     } else {
-                        // Stock flat Xbox 360 Metro green tile
-                        g_gfx.GradV(x, y, w, h, ARGB(255, 16, 124, 16), ARGB(255, 13, 110, 13), 4);
+                        // Stock flat Xbox 360 Metro accent tile
+                        g_gfx.GradV(x, y, w, h, pal.tile_top, pal.tile_bot, 4);
                     }
 
                     // Crisp Phosphor Fill icon centered cleanly
                     float gsz = ((w < h) ? w : h) * 0.36f;
                     if (gsz > 82.0f) gsz = 82.0f;
                     if (gsz < 30.0f) gsz = 30.0f;
-                    g_gfx.Glyph(GlyphForSlot(sl), x + w * 0.5f, y + h * 0.44f, gsz, ARGB(252, 255, 255, 255), ARGB(255, 16, 124, 16));
+                    g_gfx.Glyph(GlyphForSlot(sl), x + w * 0.5f, y + h * 0.44f, gsz, ARGB(252, 255, 255, 255), pal.tile_top);
 
                     // Clean bottom-left label
                     g_gfx.TextUtf8(x + 14, y + h - 38, w - 26, 30, sl->description,
@@ -612,13 +693,18 @@ static void RenderFrame() {
 
     // Floating circular Xbox 360 bottom legend directly on silver Metro floor (NO heavy black bar!)
     if (g_mode == MODE_CANVAS) {
-        g_gfx.ButtonPill(74,   648, "A", LocStr("\xD0\x98\xD0\xB7\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Edit"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(238,  648, "X", LocStr("\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xBC\xD0\xB5\xD1\x81\xD1\x82\xD0\xB8\xD1\x82\xD1\x8C", "Move"), ARGB(255, 42, 140, 232), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(428,  648, "Y", LocStr("\xD0\xA8\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD", "Template"), ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(576,  648, "LT", LocStr("\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB8", "Tabs"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(730,  648, "RT", LocStr("\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82\xD1\x8B", "Presets"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(886,  648, "LB/RB", LocStr("\xD0\x92\xD0\xBA\xD0\xBB.", "Tab"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(1042, 648, "START", LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Save"), ARGB(255, 88, 208, 74), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(54,   648, "A", LocStr("\xD0\x98\xD0\xB7\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Edit"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(192,  648, "X", LocStr("\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xBC\xD0\xB5\xD1\x81\xD1\x82\xD0\xB8\xD1\x82\xD1\x8C", "Move"), ARGB(255, 42, 140, 232), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(356,  648, "Y", LocStr("\xD0\xA8\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD", "Template"), ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(498,  648, "LT", LocStr("\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB8", "Tabs"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(640,  648, "RT", LocStr("\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82\xD1\x8B", "Presets"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(782,  648, "RS", LocStr("\xD0\xA6\xD0\xB2\xD0\xB5\xD1\x82", "Color"), pal.focus_mid, ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(918,  648, "LB/RB", LocStr("\xD0\x92\xD0\xBA\xD0\xBB.", "Tab"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(1078, 648, "START", LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Save"), pal.badge, ARGB(255, 255, 255, 255));
+    } else if (g_mode == MODE_ACCENT) {
+        g_gfx.ButtonPill(74,  648, "A", LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Save"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(258, 648, "Y", LocStr("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB2 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB5", "Apply to Dash"), ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(510, 648, "B", LocStr("\xD0\x9E\xD1\x82\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB0", "Cancel"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
     } else {
         g_gfx.ButtonPill(74,  648, "A", LocStr("\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C", "Select"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
         g_gfx.ButtonPill(242, 648, "B", LocStr("\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", "Back"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
@@ -629,7 +715,7 @@ static void RenderFrame() {
         DashSlot* sl = &ch->slots[g_slot_idx];
         g_gfx.SoftShadow(832, 126, 404, 496);
         g_gfx.Rect(832, 126, 404, 496, ARGB(246, 24, 28, 33));
-        g_gfx.Rect(832, 126, 404, 4, ARGB(255, 16, 124, 16));
+        g_gfx.Rect(832, 126, 404, 4, pal.tile_top);
         g_gfx.TextUtf8(858, 144, 352, 32, LocStr("\xD0\x9D\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB0 \xD0\xBF\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB8", "Tile Settings"), FONT_21B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
 
         const char* labels[7] = {
@@ -647,7 +733,7 @@ static void RenderFrame() {
             float iy = 196.0f + i * 54.0f;
             if (act) {
                 if (i == 6) g_gfx.GradV(854, iy, 360, 44, ARGB(255, 206, 56, 52), ARGB(255, 148, 34, 32), 6);
-                else        g_gfx.GradV(854, iy, 360, 44, ARGB(255, 42, 188, 34), ARGB(255, 14, 128, 14), 6);
+                else        g_gfx.GradV(854, iy, 360, 44, pal.focus_top, pal.tile_bot, 6);
             } else {
                 g_gfx.Rect(854, iy, 360, 44, ARGB(255, 36, 41, 48));
             }
@@ -656,12 +742,12 @@ static void RenderFrame() {
         }
     }
 
-    // Center modal overlays for Templates / Actions / Icons / XEX / Tabs / Presets / Save
+    // Center modal overlays for Templates / Actions / Icons / XEX / Tabs / Presets / Save / Accent
     if (g_mode == MODE_TEMPLATES) {
         g_gfx.Rect(0, 0, 1280, 720, ARGB(145, 0, 0, 0));
         g_gfx.SoftShadow(200, 134, 880, 456);
         g_gfx.Rect(200, 134, 880, 456, ARGB(248, 24, 28, 33));
-        g_gfx.Rect(200, 134, 880, 4, ARGB(255, 16, 124, 16));
+        g_gfx.Rect(200, 134, 880, 4, pal.tile_top);
         g_gfx.TextUtf8(232, 154, 816, 36, LocStr("\xD0\x92\xD1\x8B\xD0\xB1\xD0\xBE\xD1\x80 \xD1\x88\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD\xD0\xB0 \xD1\x81\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB8 (XUR8)", "Choose Grid Template (XUR8)"), FONT_26B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
 
         int cnt = 0;
@@ -673,7 +759,8 @@ static void RenderFrame() {
             bool act = (i == g_modal_sel);
             if (act) {
                 g_gfx.SoftShadow(bx, by, 256, 156);
-                g_gfx.GradV(bx, by, 256, 156, ARGB(255, 36, 76, 34), ARGB(255, 24, 48, 22), 6);
+                g_gfx.GradV(bx, by, 256, 156, pal.card_bg_top, pal.card_bg_bot, 6);
+                g_gfx.RectOutline(bx, by, 256, 156, 2.0f, pal.badge);
             } else {
                 g_gfx.Rect(bx, by, 256, 156, ARGB(255, 36, 41, 48));
             }
@@ -686,7 +773,7 @@ static void RenderFrame() {
             for (int s = 0; s < ts[i].slot_count; ++s) {
                 const SlotRect& sr = ts[i].slots[s];
                 g_gfx.Rect(ox + sr.x * sc, oy + sr.y * sc, sr.w * sc - 1.5f, sr.h * sc - 1.5f,
-                           act ? ARGB(255, 50, 204, 40) : ARGB(255, 16, 124, 16));
+                           act ? pal.focus_mid : pal.tile_top);
             }
             g_gfx.TextUtf8(bx + 10, by + 118, 236, 28, LocStr(ts[i].name, ts[i].name_en), act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_CENTER, false);
         }
@@ -694,7 +781,7 @@ static void RenderFrame() {
         g_gfx.Rect(0, 0, 1280, 720, ARGB(155, 0, 0, 0));
         g_gfx.SoftShadow(190, 96, 900, 520);
         g_gfx.Rect(190, 96, 900, 520, ARGB(248, 24, 28, 33));
-        g_gfx.Rect(190, 96, 900, 4, ARGB(255, 16, 124, 16));
+        g_gfx.Rect(190, 96, 900, 4, pal.tile_top);
         g_gfx.TextUtf8(220, 114, 840, 32, LocStr("\xD0\x92\xD1\x8B\xD0\xB1\xD0\xBE\xD1\x80 \xD0\xB8\xD0\xBA\xD0\xBE\xD0\xBD\xD0\xBA\xD0\xB8 (common://ico_64x_*)", "Choose Icon (common://ico_64x_*)"), FONT_21B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
 
         int cnt = 0;
@@ -708,17 +795,72 @@ static void RenderFrame() {
                 float bx = 220.0f + c * 105.0f;
                 float by = 160.0f + r * 86.0f;
                 bool act = (idx == g_modal_sel);
-                if (act) g_gfx.GradV(bx, by, 96, 76, ARGB(255, 48, 204, 38), ARGB(255, 14, 128, 14), 6);
+                if (act) g_gfx.GradV(bx, by, 96, 76, pal.focus_top, pal.tile_bot, 6);
                 else     g_gfx.Rect(bx, by, 96, 76, ARGB(255, 36, 41, 48));
                 g_gfx.Glyph(icons[idx].glyph, bx + 48, by + 29, 32, ARGB(255, 255, 255, 255), 0);
                 g_gfx.TextUtf8(bx + 4, by + 52, 88, 20, icons[idx].label, FONT_13, ARGB(235, 240, 244, 248), ALIGN_CENTER, false);
             }
         }
+    } else if (g_mode == MODE_ACCENT) {
+        g_gfx.Rect(0, 0, 1280, 720, ARGB(135, 0, 0, 0));
+        g_gfx.SoftShadow(210, 114, 860, 496);
+        g_gfx.Rect(210, 114, 860, 496, ARGB(248, 24, 28, 33));
+        g_gfx.Rect(210, 114, 860, 5, pal.tile_top);
+
+        char cur_hex[7];
+        FormatAccentHex(g_accent_rgb, cur_hex);
+        char hex_lbl[24];
+        _snprintf(hex_lbl, sizeof(hex_lbl) - 1, "#%s", cur_hex);
+        hex_lbl[sizeof(hex_lbl) - 1] = '\0';
+
+        g_gfx.TextUtf8(242, 134, 560, 36, LocStr("\xD0\xA6\xD0\xB2\xD0\xB5\xD1\x82 \xD0\xB0\xD0\xBA\xD1\x86\xD0\xB5\xD0\xBD\xD1\x82\xD0\xB0 \xD0\xBA\xD0\xBE\xD0\xBD\xD1\x81\xD0\xBE\xD0\xBB\xD0\xB8", "Console Accent Color"), FONT_26B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+        g_gfx.Rect(884, 136, 40, 32, pal.tile_top);
+        g_gfx.RectOutline(884, 136, 40, 32, 1.5f, ARGB(220, 255, 255, 255));
+        g_gfx.TextUtf8(932, 136, 112, 32, hex_lbl, FONT_21B, pal.badge, ALIGN_LEFT, false);
+
+        int scnt = 0;
+        const AccentPreset* swatches = GetAccentPresets(&scnt);
+        for (int i = 0; i < scnt; ++i) {
+            int col = i % 5, row = i / 5;
+            float bx = 242.0f + col * 162.0f;
+            float by = 192.0f + row * 94.0f;
+            bool act = (i == g_modal_sel);
+            bool cur = (swatches[i].rgb == g_accent_rgb);
+            DWORD sw_col = ARGB(255, (swatches[i].rgb >> 16) & 0xFF, (swatches[i].rgb >> 8) & 0xFF, swatches[i].rgb & 0xFF);
+            if (act) g_gfx.SoftShadow(bx - 3, by - 3, 152, 86);
+            g_gfx.Rect(bx, by, 146, 80, sw_col);
+            g_gfx.Rect(bx, by, 146, 2, ARGB(130, 255, 255, 255));
+            if (act) g_gfx.RectOutline(bx - 3, by - 3, 152, 86, 3.0f, ARGB(255, 255, 255, 255));
+            else if (cur) g_gfx.RectOutline(bx, by, 146, 80, 2.0f, ARGB(235, 255, 255, 255));
+            if (cur) g_gfx.Glyph("check", bx + 126, by + 20, 20, ARGB(255, 255, 255, 255), sw_col);
+            g_gfx.TextUtf8(bx + 8, by + 48, 130, 26, LocStr(swatches[i].name_ru, swatches[i].name_en), FONT_13, ARGB(255, 255, 255, 255), ALIGN_LEFT, true);
+        }
+
+        // Custom RGB sliders
+        g_gfx.TextUtf8(242, 392, 796, 24, LocStr("\xD0\xA1\xD0\xB2\xD0\xBE\xD0\xB9 \xD1\x86\xD0\xB2\xD0\xB5\xD1\x82 RGB  (D-Pad \xC2\xB1" "8, LB/RB \xC2\xB1" "1)", "Custom RGB  (D-Pad +/-8, LB/RB +/-1)"), FONT_15, ARGB(200, 210, 220, 230), ALIGN_LEFT, false);
+        const char* ch_names[3] = { "R", "G", "B" };
+        const DWORD ch_cols[3] = { ARGB(255, 220, 62, 58), ARGB(255, 48, 198, 72), ARGB(255, 48, 136, 235) };
+        for (int c = 0; c < 3; ++c) {
+            int shift = (2 - c) * 8;
+            int val = static_cast<int>((g_accent_rgb >> shift) & 0xFFu);
+            float ry = 426.0f + c * 52.0f;
+            bool act = (g_modal_sel == 10 + c);
+            g_gfx.Rect(242, ry, 796, 40, act ? ARGB(255, 44, 52, 62) : ARGB(255, 32, 37, 44));
+            if (act) g_gfx.RectOutline(242, ry, 796, 40, 2.0f, pal.badge);
+            g_gfx.TextUtf8(258, ry, 34, 40, ch_names[c], FONT_18B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+            g_gfx.Rect(300, ry + 12, 650, 16, ARGB(255, 18, 21, 26));
+            float fill_w = (static_cast<float>(val) / 255.0f) * 650.0f;
+            if (fill_w > 0.0f) g_gfx.Rect(300, ry + 12, fill_w, 16, ch_cols[c]);
+            char vtxt[8];
+            _snprintf(vtxt, sizeof(vtxt) - 1, "%d", val);
+            vtxt[sizeof(vtxt) - 1] = '\0';
+            g_gfx.TextUtf8(964, ry, 62, 40, vtxt, FONT_18B, ARGB(255, 255, 255, 255), ALIGN_RIGHT, false);
+        }
     } else if (g_mode == MODE_ACTIONS || g_mode == MODE_XEX || g_mode == MODE_TABS || g_mode == MODE_PRESETS || g_mode == MODE_SAVE_MENU) {
         g_gfx.Rect(0, 0, 1280, 720, ARGB(150, 0, 0, 0));
         g_gfx.SoftShadow(300, 118, 680, 486);
         g_gfx.Rect(300, 118, 680, 486, ARGB(248, 24, 28, 33));
-        g_gfx.Rect(300, 118, 680, 4, ARGB(255, 16, 124, 16));
+        g_gfx.Rect(300, 118, 680, 4, pal.tile_top);
 
         const char* title = "";
         int cnt = 0;
@@ -726,7 +868,7 @@ static void RenderFrame() {
         if (g_mode == MODE_XEX)       { title = LocStr("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F .xex \xD0\xBD\xD0\xB0 HDD", "HDD .xex Apps"); cnt = g_xex_count; }
         if (g_mode == MODE_TABS)      { title = LocStr("\xD0\xA3\xD0\xBF\xD1\x80\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xB8\xD0\xB5 \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0\xD0\xBC\xD0\xB8", "Manage Tabs"); cnt = 4; }
         if (g_mode == MODE_PRESETS)   { title = LocStr("\xD0\x97\xD0\xB0\xD0\xB3\xD1\x80\xD1\x83\xD0\xB7\xD0\xB8\xD1\x82\xD1\x8C \xD0\xBF\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82", "Load Preset"); cnt = g_preset_count; }
-        if (g_mode == MODE_SAVE_MENU) { title = LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB8 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Save & Apply"); cnt = 3; }
+        if (g_mode == MODE_SAVE_MENU) { title = LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB8 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Save & Apply"); cnt = 4; }
 
         g_gfx.TextUtf8(330, 138, 620, 34, title, FONT_26B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
 
@@ -738,8 +880,9 @@ static void RenderFrame() {
             LocStr("\xD0\xA1\xD0\xB4\xD0\xB5\xD0\xBB\xD0\xB0\xD1\x82\xD1\x8C \xD1\x81\xD1\x82\xD0\xB0\xD1\x80\xD1\x82\xD0\xBE\xD0\xB2\xD0\xBE\xD0\xB9", "Set as Startup Tab"),
             LocStr("\xD0\xA3\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xB8\xD1\x82\xD1\x8C \xD1\x82\xD0\xB5\xD0\xBA\xD1\x83\xD1\x89\xD1\x83\xD1\x8E", "Delete Current Tab")
         };
-        const char* save_items[3] = {
+        const char* save_items[4] = {
             LocStr("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB8 \xD0\xB2\xD0\xB5\xD1\x80\xD0\xBD\xD1\x83\xD1\x82\xD1\x8C\xD1\x81\xD1\x8F \xD0\xB2 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4", "Apply & Return to Dashboard"),
+            LocStr("\xD0\xA6\xD0\xB2\xD0\xB5\xD1\x82 \xD0\xB0\xD0\xBA\xD1\x86\xD0\xB5\xD0\xBD\xD1\x82\xD0\xB0 \xD0\xBA\xD0\xBE\xD0\xBD\xD1\x81\xD0\xBE\xD0\xBB\xD0\xB8", "Console Accent Color"),
             LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xBA\xD0\xB0\xD0\xBA \xD0\xBF\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82 (+ JPEG-\xD0\xBF\xD1\x80\xD0\xB5\xD0\xB2\xD1\x8C\xD1\x8E)", "Save as Preset (+ JPEG preview)"),
             LocStr("\xD0\x92\xD1\x8B\xD0\xB9\xD1\x82\xD0\xB8 \xD0\xB1\xD0\xB5\xD0\xB7 \xD1\x81\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Exit Without Saving")
         };
@@ -758,7 +901,7 @@ static void RenderFrame() {
             if (g_mode == MODE_PRESETS)   { txt = g_presets[idx].title; }
             if (g_mode == MODE_SAVE_MENU) { txt = save_items[idx]; }
 
-            if (act) g_gfx.GradV(326, iy, 628, 42, ARGB(255, 42, 188, 34), ARGB(255, 14, 128, 14), 6);
+            if (act) g_gfx.GradV(326, iy, 628, 42, pal.focus_top, pal.tile_bot, 6);
             else     g_gfx.Rect(326, iy, 628, 42, ARGB(255, 36, 41, 48));
             g_gfx.TextUtf8(348, iy, 588, 42, txt, act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, act);
         }
@@ -767,9 +910,9 @@ static void RenderFrame() {
     // Floating status toast
     if (g_toast[0] && GetTickCount() < g_toast_until) {
         g_gfx.SoftShadow(420, 22, 440, 42);
-        g_gfx.Rect(420, 22, 440, 42, ARGB(242, 20, 28, 22));
-        g_gfx.Rect(420, 22, 4, 42, ARGB(255, 58, 204, 46));
-        g_gfx.TextUtf8(436, 22, 412, 42, g_toast, FONT_18B, ARGB(255, 240, 255, 236), ALIGN_CENTER, false);
+        g_gfx.Rect(420, 22, 440, 42, ARGB(242, 20, 24, 28));
+        g_gfx.Rect(420, 22, 4, 42, pal.focus_mid);
+        g_gfx.TextUtf8(436, 22, 412, 42, g_toast, FONT_18B, ARGB(255, 246, 250, 252), ALIGN_CENTER, false);
     }
 
     g_gfx.EndFrame();
@@ -800,7 +943,10 @@ void __cdecl main() {
     }
 
     memset(g_focus_anim, 0, sizeof(g_focus_anim));
-    EditorLog("Console language: ru=%d", IsConsoleRussian() ? 1 : 0);
+    g_accent_rgb = LoadAccentColor();
+    char acc_hex[7];
+    FormatAccentHex(g_accent_rgb, acc_hex);
+    EditorLog("Console language: ru=%d, accent=#%s", IsConsoleRussian() ? 1 : 0, acc_hex);
     ShowToast(LocStr("Metro360 Layout Editor \xD0\xB3\xD0\xBE\xD1\x82\xD0\xBE\xD0\xB2", "Metro360 Layout Editor ready"), 2200);
 
     for (;;) {

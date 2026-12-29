@@ -15,6 +15,7 @@ public sealed class PresetStore
     public string LayoutsManifestPath { get; }
     public string LayoutsManifestEnPath { get; }
     public string ActiveDashHomePath { get; }
+    public string AccentConfigPath { get; }
 
     public PresetStore()
     {
@@ -26,6 +27,7 @@ public sealed class PresetStore
             LayoutsManifestPath = Path.Combine(repoAssets, "layouts.xml");
             LayoutsManifestEnPath = Path.Combine(repoAssets, "layouts_en.xml");
             ActiveDashHomePath = Path.Combine(repoAssets, "dashhome.xml");
+            AccentConfigPath = Path.Combine(repoAssets, "accent.txt");
         }
         else
         {
@@ -35,6 +37,7 @@ public sealed class PresetStore
             LayoutsManifestPath = Path.Combine(baseDir, "layouts.xml");
             LayoutsManifestEnPath = Path.Combine(baseDir, "layouts_en.xml");
             ActiveDashHomePath = Path.Combine(baseDir, "dashhome.xml");
+            AccentConfigPath = Path.Combine(baseDir, "accent.txt");
         }
         IndexPath = Path.Combine(LayoutsDir, "presets.json");
 
@@ -102,15 +105,32 @@ public sealed class PresetStore
         return PreviewRenderer.RenderCardJpeg(model, entry.Title, entry.Subtitle);
     }
 
+    public string LoadAccentHex()
+    {
+        try
+        {
+            if (File.Exists(AccentConfigPath))
+                return Catalog.NormalizeHex(File.ReadAllText(AccentConfigPath));
+        }
+        catch { }
+        return "107C10";
+    }
+
+    public void SaveAccentHex(string hex)
+    {
+        try { File.WriteAllText(AccentConfigPath, Catalog.NormalizeHex(hex)); } catch { }
+    }
+
     public PresetEntry SavePreset(string rawId, string title, string subtitle, DashManifest model, bool alsoWriteActive = false)
     {
         var id = LayoutXmlCodec.SanitizePresetId(rawId);
         var xmlName = $"{id}.xml";
         var jpgName = $"{id}.jpg";
 
+        var accent = LoadAccentHex();
         var xml = LayoutXmlCodec.BuildDashHomeXml(model);
-        var jpgRu = PreviewRenderer.RenderCardJpeg(model, title, subtitle, 512, 92, AppLang.Ru);
-        var jpgEn = PreviewRenderer.RenderCardJpeg(model, title, subtitle, 512, 92, AppLang.En);
+        var jpgRu = PreviewRenderer.RenderCardJpeg(model, title, subtitle, 512, 92, AppLang.Ru, accent);
+        var jpgEn = PreviewRenderer.RenderCardJpeg(model, title, subtitle, 512, 92, AppLang.En, accent);
 
         File.WriteAllText(Path.Combine(LayoutsDir, xmlName), xml);
         File.WriteAllBytes(Path.Combine(PreviewsDir, jpgName), jpgRu);

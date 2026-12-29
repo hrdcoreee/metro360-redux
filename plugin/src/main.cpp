@@ -17,6 +17,15 @@
 #include "ppc_hook.h"
 #include "net_sync.h"
 #include "loc_xml.h"
+#include "accent.h"
+
+namespace metro360 {
+volatile ULONG g_accent_rgb      = kDefaultAccentRgb;
+volatile LONG  g_accent_enabled  = 0;
+volatile float g_accent_target_h = 120.0f;
+volatile float g_accent_s_scale  = 1.0f;
+volatile float g_accent_v_scale  = 1.0f;
+}  // namespace metro360
 
 namespace {
 
@@ -24,10 +33,39 @@ const WORD  kTargetBuild       = 17559;
 const DWORD kHalRebootRoutine  = 0x1u;  // FIRMWARE_REENTRY::HalRebootRoutine
 
 // Verified addresses in dash.xex 2.0.17559.0 (base 0x92000000)
-const ULONG kAddrXuiLoadFull   = 0x92201290u;
-const ULONG kAddrExecEpix      = 0x92323FF0u;
-const ULONG kAddrNavLocalGate  = 0x92324328u;  // bne 0x923242FC -> b 0x923242FC
-const ULONG kAddrLaunchLocGate = 0x923232D0u;  // beq 0x92323468 -> nop
+const ULONG kAddrXuiLoadFull       = 0x92201290u;
+const ULONG kAddrExecEpix          = 0x92323FF0u;
+const ULONG kAddrNavLocalGate      = 0x92324328u;  // bne 0x923242FC -> b 0x923242FC
+const ULONG kAddrLaunchLocGate     = 0x923232D0u;  // beq 0x92323468 -> nop
+
+const ULONG kAddrDashSolidBrush    = 0x9221D210u;
+const ULONG kAddrDashGradBrush     = 0x92220260u;
+const ULONG kAddrDashColorFactor   = 0x9221B0D8u;
+const ULONG kAddrDashPngLoader1    = 0x92880658u;
+const ULONG kAddrDashPngLoader2    = 0x9226E848u;
+
+// Verified addresses in xam.xex 2.0.17559.0 (base 0x815F0000) — powers Xbox Guide / HUD / system blades
+const ULONG kAddrXamSolidBrush     = 0x8177DF20u;
+const ULONG kAddrXamGradBrush      = 0x81781458u;
+const ULONG kAddrXamColorFactor    = 0x8177BEF0u;
+const ULONG kAddrXamPngLoader      = 0x817851B8u;
+
+const DWORD kFmtLinA8R8G8B8        = 0x18280086u;
+
+struct MetroGradientStop {
+    DWORD dwColor;
+    float fPos;
+};
+
+struct MetroImageInfo {
+    UINT  Width;
+    UINT  Height;
+    UINT  Depth;
+    UINT  MipLevels;
+    UINT  ImageFileFormat;
+    DWORD Format;
+    DWORD ResourceType;
+};
 
 const ULONG kExpXuiLoadFull[4] = {
     0x7D8802A6u,  // mflr r12
@@ -43,6 +81,17 @@ const ULONG kExpExecEpix[4] = {
     0x7C7C1B78u   // mr r28, r3
 };
 
+const ULONG kExpDashSolidBrush[4]  = { 0x7D8802A6u, 0x4BF7BA19u, 0x9421FF90u, 0x3BE00000u };
+const ULONG kExpDashGradBrush[4]   = { 0x7D8802A6u, 0x4BF789BDu, 0x9421FF70u, 0x3FC09299u };
+const ULONG kExpDashColorFactor[4] = { 0x7D8802A6u, 0x9181FFF8u, 0x9421FFA0u, 0x81630120u };
+const ULONG kExpDashPngLoader1[4]  = { 0x7D8802A6u, 0x4B9185C9u, 0x9421FF70u, 0x3BE00000u };
+const ULONG kExpDashPngLoader2[4]  = { 0x7D8802A6u, 0x4BF2A3D9u, 0x9421FF70u, 0x3BE00000u };
+
+const ULONG kExpXamSolidBrush[4]   = { 0x7D8802A6u, 0x4BFAF4A9u, 0x9421FF90u, 0x3BE00000u };
+const ULONG kExpXamGradBrush[4]    = { 0x7D8802A6u, 0x4BFABF65u, 0x9421FF70u, 0x3FC081ACu };
+const ULONG kExpXamColorFactor[4]  = { 0x7D8802A6u, 0x9181FFF8u, 0x9421FFA0u, 0x81630120u };
+const ULONG kExpXamPngLoader[4]    = { 0x7D8802A6u, 0x4BFA8209u, 0x9421FF70u, 0x3BE00000u };
+
 const ULONG kExpNavLocalGate   = 0x4082FFD4u;
 const ULONG kPatNavLocalGate   = 0x4BFFFFD4u;  // b -0x2C (unconditional jump to 0x923242FC)
 
@@ -55,23 +104,32 @@ const char* kLogPath           = "metro360:\\metro360.log";
 const char* kCustomHomePath    = "metro360:\\dashhome.xml";
 const char* kActiveLayoutPath  = "metro360:\\active_layout.txt";
 
-typedef LONG  (*XuiLoadFullFn)(LPCWSTR uri, void* out_ptr, DWORD arg3);
-typedef LONG  (*ExecEpixFn)(void* self, void* params, DWORD cmd_id, DWORD arg4, DWORD arg5);
+typedef LONG (*XuiLoadFullFn)(LPCWSTR uri, void* out_ptr, DWORD arg3);
+typedef LONG (*ExecEpixFn)(void* self, void* params, DWORD cmd_id, DWORD arg4, DWORD arg5);
+typedef LONG (*XuiCreateSolidBrushFn)(DWORD dwColor, void** phBrush);
+typedef LONG (*XuiCreateGradBrushFn)(DWORD type, int nNumStops, const MetroGradientStop* pStops, void** phBrush);
+typedef LONG (*XuiSetColorFactorFn)(void* self, DWORD dwColorFactor);
+typedef LONG (*XuiPngLoaderFn)(void* pDevice, LPCWSTR szFileName, MetroImageInfo* pImageInfo, void** ppTex);
 
-static volatile LONG          g_running      = 1;
+static volatile LONG g_running        = 1;
+static bool          g_xam_hooked     = false;
 
 // Executable .text trampoline slots (24 NOPs = 96 bytes each; plenty for 4 relocated instructions + jump).
 #define EMIT_NOP_4()  __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000)
 #define EMIT_NOP_24() EMIT_NOP_4(); EMIT_NOP_4(); EMIT_NOP_4(); EMIT_NOP_4(); EMIT_NOP_4(); EMIT_NOP_4()
 
 #pragma optimize("", off)
-__declspec(noinline) static void Trampoline_XuiLoadFull() {
-    EMIT_NOP_24();
-}
-
-__declspec(noinline) static void Trampoline_ExecEpix() {
-    EMIT_NOP_24();
-}
+__declspec(noinline) static void Trampoline_XuiLoadFull()       { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_ExecEpix()          { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_DashSolidBrush()    { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_DashGradBrush()     { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_DashColorFactor()   { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_DashPngLoader1()    { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_DashPngLoader2()    { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_XamSolidBrush()     { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_XamGradBrush()      { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_XamColorFactor()    { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_XamPngLoader()      { EMIT_NOP_24(); }
 #pragma optimize("", on)
 
 static void PluginLog(const char* fmt, ...) {
@@ -412,6 +470,21 @@ static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DW
             XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
             return 0;
         }
+        if (_strnicmp(param1, "@accent:", 8) == 0) {
+            ULONG rgb = metro360::kDefaultAccentRgb;
+            if (!metro360::ParseHexRgb(param1 + 8, &rgb)) {
+                PluginLog("accent switch rejected invalid hex: '%s'", param1 + 8);
+                return 0;
+            }
+            LinkMount("metro360:", kPluginDeviceDir);
+            if (!metro360::SaveAccentToDisk(rgb)) {
+                PluginLog("accent switch FAILED saving '#%06lX'", rgb);
+                return 0;
+            }
+            PluginLog("accent switched to #%06lX, reloading dash.xex...", rgb);
+            XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+            return 0;
+        }
         LinkMount("hdd1:", kHddRootDevice);
         PluginLog("Launching XEX: '%s'", param1);
         XLaunchNewImage(param1, 0);
@@ -421,8 +494,103 @@ static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DW
     return orig(self, params, cmd_id, arg4, arg5);
 }
 
+static LONG ForwardGradBrush(XuiCreateGradBrushFn orig, DWORD type, int nNumStops, const MetroGradientStop* pStops, void** phBrush) {
+    if (metro360::g_accent_enabled && nNumStops > 0 && nNumStops <= 32 && pStops &&
+        MmIsAddressValid(const_cast<MetroGradientStop*>(pStops))) {
+        MetroGradientStop copy[32];
+        for (int i = 0; i < nNumStops; ++i) {
+            copy[i].dwColor = metro360::RemapAccentArgb(pStops[i].dwColor);
+            copy[i].fPos    = pStops[i].fPos;
+        }
+        return orig(type, nNumStops, copy, phBrush);
+    }
+    return orig(type, nNumStops, pStops, phBrush);
+}
+
+static LONG ForwardPngLoader(XuiPngLoaderFn orig, void* pDevice, LPCWSTR szFileName, MetroImageInfo* pImageInfo, void** ppTex) {
+    if (!metro360::g_accent_enabled) {
+        return orig(pDevice, szFileName, pImageInfo, ppTex);
+    }
+    MetroImageInfo local_info;
+    ZeroMemory(&local_info, sizeof(local_info));
+    MetroImageInfo* use_info = pImageInfo ? pImageInfo : &local_info;
+    LONG hr = orig(pDevice, szFileName, use_info, ppTex);
+    if (hr >= 0 && ppTex && *ppTex && use_info->Format == kFmtLinA8R8G8B8 &&
+        metro360::IsSystemUiPngUri(szFileName)) {
+        metro360::RecolorLinearPngTexture(pDevice, *ppTex, use_info->Width, use_info->Height);
+    }
+    return hr;
+}
+
+static LONG Hook_DashSolidBrush(DWORD dwColor, void** phBrush) {
+    return reinterpret_cast<XuiCreateSolidBrushFn>(Trampoline_DashSolidBrush)(
+        metro360::RemapAccentArgb(dwColor), phBrush);
+}
+static LONG Hook_DashGradBrush(DWORD type, int nNumStops, const MetroGradientStop* pStops, void** phBrush) {
+    return ForwardGradBrush(reinterpret_cast<XuiCreateGradBrushFn>(Trampoline_DashGradBrush), type, nNumStops, pStops, phBrush);
+}
+static LONG Hook_DashColorFactor(void* self, DWORD dwColorFactor) {
+    return reinterpret_cast<XuiSetColorFactorFn>(Trampoline_DashColorFactor)(
+        self, metro360::RemapAccentArgb(dwColorFactor));
+}
+static LONG Hook_DashPngLoader1(void* pDevice, LPCWSTR szFileName, MetroImageInfo* pImageInfo, void** ppTex) {
+    return ForwardPngLoader(reinterpret_cast<XuiPngLoaderFn>(Trampoline_DashPngLoader1), pDevice, szFileName, pImageInfo, ppTex);
+}
+static LONG Hook_DashPngLoader2(void* pDevice, LPCWSTR szFileName, MetroImageInfo* pImageInfo, void** ppTex) {
+    return ForwardPngLoader(reinterpret_cast<XuiPngLoaderFn>(Trampoline_DashPngLoader2), pDevice, szFileName, pImageInfo, ppTex);
+}
+
+static LONG Hook_XamSolidBrush(DWORD dwColor, void** phBrush) {
+    return reinterpret_cast<XuiCreateSolidBrushFn>(Trampoline_XamSolidBrush)(
+        metro360::RemapAccentArgb(dwColor), phBrush);
+}
+static LONG Hook_XamGradBrush(DWORD type, int nNumStops, const MetroGradientStop* pStops, void** phBrush) {
+    return ForwardGradBrush(reinterpret_cast<XuiCreateGradBrushFn>(Trampoline_XamGradBrush), type, nNumStops, pStops, phBrush);
+}
+static LONG Hook_XamColorFactor(void* self, DWORD dwColorFactor) {
+    return reinterpret_cast<XuiSetColorFactorFn>(Trampoline_XamColorFactor)(
+        self, metro360::RemapAccentArgb(dwColorFactor));
+}
+static LONG Hook_XamPngLoader(void* pDevice, LPCWSTR szFileName, MetroImageInfo* pImageInfo, void** ppTex) {
+    return ForwardPngLoader(reinterpret_cast<XuiPngLoaderFn>(Trampoline_XamPngLoader), pDevice, szFileName, pImageInfo, ppTex);
+}
+
+static bool InstallXamHooks() {
+    char hex[7];
+    metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
+    PluginLog("installing xam.xex accent hooks (accent=#%s)...", hex);
+
+    bool ok_sb = metro360::InstallDetour4(
+        kAddrXamSolidBrush, kExpXamSolidBrush,
+        reinterpret_cast<void*>(Hook_XamSolidBrush),
+        reinterpret_cast<void*>(Trampoline_XamSolidBrush), 24);
+    PluginLog("xam hook SolidBrush @ 0x%08lX: %s", kAddrXamSolidBrush, ok_sb ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_gb = metro360::InstallDetour4(
+        kAddrXamGradBrush, kExpXamGradBrush,
+        reinterpret_cast<void*>(Hook_XamGradBrush),
+        reinterpret_cast<void*>(Trampoline_XamGradBrush), 24);
+    PluginLog("xam hook GradBrush @ 0x%08lX: %s", kAddrXamGradBrush, ok_gb ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_cf = metro360::InstallDetour4(
+        kAddrXamColorFactor, kExpXamColorFactor,
+        reinterpret_cast<void*>(Hook_XamColorFactor),
+        reinterpret_cast<void*>(Trampoline_XamColorFactor), 24);
+    PluginLog("xam hook ColorFactor @ 0x%08lX: %s", kAddrXamColorFactor, ok_cf ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_pl = metro360::InstallDetour4(
+        kAddrXamPngLoader, kExpXamPngLoader,
+        reinterpret_cast<void*>(Hook_XamPngLoader),
+        reinterpret_cast<void*>(Trampoline_XamPngLoader), 24);
+    PluginLog("xam hook PngLoader @ 0x%08lX: %s", kAddrXamPngLoader, ok_pl ? "OK" : "SIGNATURE_MISMATCH");
+
+    return ok_sb || ok_gb || ok_cf || ok_pl;
+}
+
 static bool InstallDashHooks() {
-    PluginLog("dash.xex signature matched at 0x%08lX, installing hooks...", kAddrXuiLoadFull);
+    char hex[7];
+    metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
+    PluginLog("dash.xex signature matched at 0x%08lX (accent=#%s), installing hooks...", kAddrXuiLoadFull, hex);
 
     bool ok_load = metro360::InstallDetour4(
         kAddrXuiLoadFull, kExpXuiLoadFull,
@@ -452,30 +620,79 @@ static bool InstallDashHooks() {
     PluginLog("patch EcLaunchLocalTitle gate @ 0x%08lX: %s", kAddrLaunchLocGate,
               ok_launch ? "OK" : "SIGNATURE_MISMATCH");
 
-    return ok_load || ok_exec || ok_nav || ok_launch;
+    bool ok_dsb = metro360::InstallDetour4(
+        kAddrDashSolidBrush, kExpDashSolidBrush,
+        reinterpret_cast<void*>(Hook_DashSolidBrush),
+        reinterpret_cast<void*>(Trampoline_DashSolidBrush), 24);
+    PluginLog("dash hook SolidBrush @ 0x%08lX: %s", kAddrDashSolidBrush, ok_dsb ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_dgb = metro360::InstallDetour4(
+        kAddrDashGradBrush, kExpDashGradBrush,
+        reinterpret_cast<void*>(Hook_DashGradBrush),
+        reinterpret_cast<void*>(Trampoline_DashGradBrush), 24);
+    PluginLog("dash hook GradBrush @ 0x%08lX: %s", kAddrDashGradBrush, ok_dgb ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_dcf = metro360::InstallDetour4(
+        kAddrDashColorFactor, kExpDashColorFactor,
+        reinterpret_cast<void*>(Hook_DashColorFactor),
+        reinterpret_cast<void*>(Trampoline_DashColorFactor), 24);
+    PluginLog("dash hook ColorFactor @ 0x%08lX: %s", kAddrDashColorFactor, ok_dcf ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_dpl1 = metro360::InstallDetour4(
+        kAddrDashPngLoader1, kExpDashPngLoader1,
+        reinterpret_cast<void*>(Hook_DashPngLoader1),
+        reinterpret_cast<void*>(Trampoline_DashPngLoader1), 24);
+    PluginLog("dash hook PngLoader1 @ 0x%08lX: %s", kAddrDashPngLoader1, ok_dpl1 ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_dpl2 = metro360::InstallDetour4(
+        kAddrDashPngLoader2, kExpDashPngLoader2,
+        reinterpret_cast<void*>(Hook_DashPngLoader2),
+        reinterpret_cast<void*>(Trampoline_DashPngLoader2), 24);
+    PluginLog("dash hook PngLoader2 @ 0x%08lX: %s", kAddrDashPngLoader2, ok_dpl2 ? "OK" : "SIGNATURE_MISMATCH");
+
+    return ok_load || ok_exec || ok_nav || ok_launch || ok_dsb || ok_dgb || ok_dcf || ok_dpl1 || ok_dpl2;
 }
 
 static DWORD WINAPI MonitorThread(LPVOID) {
     LinkMount("metro360:", kPluginDeviceDir);
     LinkMount("hdd1:", kHddRootDevice);
-    PluginLog("metro360-redux plugin started (build=%u, lang=%lu, ru=%d)",
+    metro360::LoadAccentFromDisk();
+    char hex[7];
+    metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
+    PluginLog("metro360-redux plugin started (build=%u, lang=%lu, ru=%d, accent=#%s)",
               XboxKrnlVersion ? XboxKrnlVersion->Build : 0,
               static_cast<unsigned long>(metro360::GetConsoleLanguageCode()),
-              metro360::IsConsoleRussian() ? 1 : 0);
+              metro360::IsConsoleRussian() ? 1 : 0,
+              hex);
     metro360::StartLayoutSyncServer(&g_running, PluginLog, LinkMount);
 
     // Keep trampoline references live against aggressive linker stripping.
-    volatile ULONG keep1 = reinterpret_cast<ULONG>(Trampoline_XuiLoadFull);
-    volatile ULONG keep2 = reinterpret_cast<ULONG>(Trampoline_ExecEpix);
-    (void)keep1;
-    (void)keep2;
+    volatile ULONG keep_t[] = {
+        reinterpret_cast<ULONG>(Trampoline_XuiLoadFull),
+        reinterpret_cast<ULONG>(Trampoline_ExecEpix),
+        reinterpret_cast<ULONG>(Trampoline_DashSolidBrush),
+        reinterpret_cast<ULONG>(Trampoline_DashGradBrush),
+        reinterpret_cast<ULONG>(Trampoline_DashColorFactor),
+        reinterpret_cast<ULONG>(Trampoline_DashPngLoader1),
+        reinterpret_cast<ULONG>(Trampoline_DashPngLoader2),
+        reinterpret_cast<ULONG>(Trampoline_XamSolidBrush),
+        reinterpret_cast<ULONG>(Trampoline_XamGradBrush),
+        reinterpret_cast<ULONG>(Trampoline_XamColorFactor),
+        reinterpret_cast<ULONG>(Trampoline_XamPngLoader)
+    };
+    (void)keep_t;
 
     while (g_running) {
+        if (!g_xam_hooked && metro360::VerifyWords(kAddrXamSolidBrush, kExpXamSolidBrush, 4)) {
+            g_xam_hooked = true;
+            InstallXamHooks();
+        }
         // Direct RAM signature check is reliable across both Flash and SystemExtPartition dash.xex.
         // Once patched, VerifyWords returns false until dash.xex is reloaded from scratch.
         if (metro360::VerifyWords(kAddrXuiLoadFull, kExpXuiLoadFull, 4)) {
             LinkMount("metro360:", kPluginDeviceDir);
             LinkMount("hdd1:", kHddRootDevice);
+            metro360::LoadAccentFromDisk();
             InstallDashHooks();
         }
         Sleep(10);

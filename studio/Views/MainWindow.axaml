@@ -51,7 +51,7 @@
     <Border DockPanel.Dock="Top" Background="#15191D" BorderBrush="#2C333C" BorderThickness="0,3,0,1" Padding="12,8">
       <DockPanel>
         <StackPanel Orientation="Horizontal" Spacing="8" DockPanel.Dock="Left" VerticalAlignment="Center">
-          <Border Width="18" Height="18" CornerRadius="9" Background="#24A622" />
+          <Border Name="BrandDot" Width="18" Height="18" CornerRadius="9" Background="#24A622" />
           <TextBlock Text="Metro360 Studio" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
           <Border Width="1" Height="22" Background="#2C333C" Margin="4,0" />
           <Button Name="BtnSavePreset" Content="Сохранить пресет" Click="OnSavePresetClick" />
@@ -92,6 +92,21 @@
       <Border Grid.Column="0" Background="#191D22" BorderBrush="#2C333C" BorderThickness="0,0,1,0">
         <ScrollViewer>
           <StackPanel>
+            <!-- ACCENT COLOR -->
+            <Border BorderBrush="#2C333C" BorderThickness="0,0,0,1" Padding="12">
+              <StackPanel Spacing="8">
+                <DockPanel>
+                  <TextBlock Name="LblAccentTitle" Classes="secTitle" Text="ЦВЕТ АКЦЕНТА КОНСОЛИ" VerticalAlignment="Center" />
+                  <Border Name="AccentPreviewDot" Width="16" Height="16" CornerRadius="3" Background="#107C10" BorderBrush="#9AA4B0" BorderThickness="1" HorizontalAlignment="Right" />
+                </DockPanel>
+                <WrapPanel Name="AccentSwatchesPanel" Orientation="Horizontal" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Grid.Column="0" Name="AccentHexBox" Text="#107C10" FontFamily="Consolas" Margin="0,0,6,0" TextChanged="OnAccentHexChanged" />
+                  <Button Grid.Column="1" Name="BtnApplyAccent" Content="Применить цвет" Classes="primary" Padding="9,5" Click="OnApplyAccentClick" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
             <!-- PRESETS -->
             <Border BorderBrush="#2C333C" BorderThickness="0,0,0,1" Padding="12">
               <StackPanel Spacing="8">

@@ -211,6 +211,32 @@ public sealed class MetroSyncClient
             throw new InvalidOperationException($"RELOAD: {resp}");
     }
 
+    public async Task<string> GetAccentAsync(string host)
+    {
+        using var tcp = await ConnectAsync(host);
+        using var ns = tcp.GetStream();
+        var cmd = Encoding.ASCII.GetBytes("GET_ACCENT\n");
+        await ns.WriteAsync(cmd, 0, cmd.Length);
+        var resp = await ReadLineAsync(ns);
+        if (!resp.StartsWith("OK ", StringComparison.Ordinal))
+            throw new InvalidOperationException($"GET_ACCENT: {resp}");
+        return Catalog.NormalizeHex(resp[3..].Trim());
+    }
+
+    public async Task<string> PutAccentAsync(string host, string hex, bool reload = false)
+    {
+        var norm = Catalog.NormalizeHex(hex);
+        using var tcp = await ConnectAsync(host);
+        using var ns = tcp.GetStream();
+        var cmdStr = reload ? $"PUT_ACCENT {norm} RELOAD\n" : $"PUT_ACCENT {norm}\n";
+        var cmd = Encoding.ASCII.GetBytes(cmdStr);
+        await ns.WriteAsync(cmd, 0, cmd.Length);
+        var resp = await ReadLineAsync(ns);
+        if (!resp.StartsWith("OK ", StringComparison.Ordinal))
+            throw new InvalidOperationException($"PUT_ACCENT: {resp}");
+        return Catalog.NormalizeHex(resp[3..].Trim());
+    }
+
     public async Task DeletePresetRemoteAsync(string host, string id)
     {
         using var tcp = await ConnectAsync(host);

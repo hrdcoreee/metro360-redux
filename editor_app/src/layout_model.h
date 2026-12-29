@@ -94,6 +94,28 @@ struct XexEntry {
     char path[160];
 };
 
+struct AccentPreset {
+    const char* hex;
+    ULONG       rgb;
+    const char* name_ru;
+    const char* name_en;
+};
+
+struct AccentPalette {
+    DWORD tile_top;
+    DWORD tile_bot;
+    DWORD hero;
+    DWORD focus_top;
+    DWORD focus_mid;
+    DWORD focus_bot;
+    DWORD sheen;
+    DWORD badge;
+    DWORD peek_top;
+    DWORD peek_bot;
+    DWORD card_bg_top;
+    DWORD card_bg_bot;
+};
+
 bool               IsConsoleRussian();
 const char*        LocStr(const char* ru, const char* en);
 const TemplateDef* GetTemplates(int* out_count);
@@ -102,6 +124,12 @@ const IconDef*     GetIcons(int* out_count);
 const char*        GlyphForSlot(const DashSlot* slot);
 const ActionPreset* GetActions(int* out_count);
 const char*        ResolveDisplayText(const char* raw);
+
+const AccentPreset* GetAccentPresets(int* out_count);
+ULONG              LoadAccentColor();
+bool               SaveAccentColor(ULONG rgb);
+void               FormatAccentHex(ULONG rgb, char out[7]);
+void               ComputeAccentPalette(ULONG base_rgb, AccentPalette* out);
 
 void InitDefaultSlot(DashSlot* slot, const ActionPreset* action);
 void InitDefaultManifest(DashManifest* m, const char* home_template);
@@ -117,5 +145,5 @@ int  ScanPresets(PresetInfo* out_list, int max_count);
 bool SavePresetWithPreview(const char* id, const char* title, const DashManifest* m, bool also_active);
 int  ScanHddXexFiles(XexEntry* out_list, int max_count);
 
-bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path);
+bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path, ULONG accent_rgb);
 void SanitizeId(const char* in, char* out, size_t out_cap);

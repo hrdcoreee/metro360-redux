@@ -339,4 +339,77 @@ public static class Catalog
         new("back", "Назад", false, "", "EcNavBack", "", "", "common://ico_64x_Back.png", "Назад", "Back", false),
         new("custom", "Своя команда EpixCmd", false, "", "EcNavToURI", "", "", "common://ico_64x_Question.png", "Плитка", "Custom", false),
     };
+
+    public sealed record AccentSwatch(string Hex, string NameRu, string NameEn);
+
+    public static readonly IReadOnlyList<AccentSwatch> AccentSwatches = new List<AccentSwatch>
+    {
+        new("107C10", "Зелёный Xbox", "Xbox Green"),
+        new("0063B1", "Кобальт", "Cobalt Blue"),
+        new("C42B1C", "Алый красный", "Crimson Red"),
+        new("744DA9", "Фиолетовый", "Royal Purple"),
+        new("D83B01", "Оранжевый", "Sunset Orange"),
+        new("008272", "Бирюзовый", "Emerald Teal"),
+        new("C239B3", "Розовый", "Neon Magenta"),
+        new("C19C00", "Золото", "Amber Gold"),
+        new("464EB8", "Индиго", "Midnight Indigo"),
+        new("525C68", "Графит", "Graphite Slate"),
+    };
+
+    public static string NormalizeHex(string? raw, string fallback = "107C10")
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        var s = raw.Trim();
+        if (s.StartsWith('#')) s = s[1..];
+        if (s.Length != 6) return fallback;
+        foreach (var ch in s)
+        {
+            bool ok = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f');
+            if (!ok) return fallback;
+        }
+        return s.ToUpperInvariant();
+    }
+
+    public static bool TryParseHex(string? raw, out string hex)
+    {
+        hex = "107C10";
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var s = raw.Trim();
+        if (s.StartsWith('#')) s = s[1..];
+        if (s.Length != 6) return false;
+        foreach (var ch in s)
+        {
+            bool ok = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f');
+            if (!ok) return false;
+        }
+        hex = s.ToUpperInvariant();
+        return true;
+    }
+
+    public readonly record struct AccentDerived(
+        byte R, byte G, byte B,
+        byte DarkR, byte DarkG, byte DarkB,
+        byte HeroR, byte HeroG, byte HeroB,
+        byte FocusTopR, byte FocusTopG, byte FocusTopB,
+        byte FocusMidR, byte FocusMidG, byte FocusMidB,
+        byte SheenR, byte SheenG, byte SheenB,
+        byte BadgeR, byte BadgeG, byte BadgeB);
+
+    public static AccentDerived DeriveTileColors(string? rawHex)
+    {
+        var hex = NormalizeHex(rawHex);
+        byte r = Convert.ToByte(hex[0..2], 16);
+        byte g = Convert.ToByte(hex[2..4], 16);
+        byte b = Convert.ToByte(hex[4..6], 16);
+        static byte Clamp(int v) => (byte)Math.Clamp(v, 0, 255);
+
+        return new AccentDerived(
+            r, g, b,
+            Clamp(r * 86 / 100), Clamp(g * 86 / 100), Clamp(b * 86 / 100),
+            Clamp(r + 10), Clamp(g + 10), Clamp(b + 10),
+            Clamp(r + (255 - r) * 32 / 100), Clamp(g + (255 - g) * 32 / 100), Clamp(b + (255 - b) * 32 / 100),
+            Clamp(r + (255 - r) * 14 / 100), Clamp(g + (255 - g) * 14 / 100), Clamp(b + (255 - b) * 14 / 100),
+            Clamp(r + (255 - r) * 65 / 100), Clamp(g + (255 - g) * 65 / 100), Clamp(b + (255 - b) * 65 / 100),
+            Clamp(r + (255 - r) * 42 / 100), Clamp(g + (255 - g) * 42 / 100), Clamp(b + (255 - b) * 42 / 100));
+    }
 }

@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private string _presetId = "grid4x2";
     private string _presetTitle = "Сетка 4×2";
     private string _presetSubtitle = "";
+    private string _accentHex = "107C10";
     private int _activeChannelIdx;
     private int _selectedSlotIdx;
     private bool _suppressEvents;
@@ -34,8 +35,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _accentHex = _store.LoadAccentHex();
+        _suppressEvents = true;
+        AccentHexBox.Text = "#" + _accentHex;
+        _suppressEvents = false;
         ApplyLocalization();
         PopulateActionCombo();
+        ApplyAccentChrome();
         LoadInitialState();
     }
 
@@ -52,10 +58,94 @@ public partial class MainWindow : Window
         BtnPull.Content = Loc.T("Считать", "Pull");
         BtnApplyReload.Content = Loc.T("Применить + Reload", "Apply + Reload");
         BtnSyncPresets.Content = Loc.T("Синхр. пресеты", "Sync Presets");
+        LblAccentTitle.Text = Loc.T("ЦВЕТ АКЦЕНТА КОНСОЛИ", "CONSOLE ACCENT COLOR");
+        BtnApplyAccent.Content = Loc.T("Применить цвет", "Apply Color");
         StatusText.Text = Loc.T("не подключено", "disconnected");
         FooterStatus.Text = Loc.T(
             "Готово • Режим: прямой протокол Metro360 (TCP/UDP 36088, без XBDM)",
             "Ready • Direct Metro360 protocol (TCP/UDP 36088, no XBDM)");
+    }
+
+    private void ApplyAccentChrome()
+    {
+        var pal = Catalog.DeriveTileColors(_accentHex);
+        var baseBrush = new SolidColorBrush(Color.FromRgb(pal.R, pal.G, pal.B));
+        var midBrush = new SolidColorBrush(Color.FromRgb(pal.FocusMidR, pal.FocusMidG, pal.FocusMidB));
+        var badgeBrush = new SolidColorBrush(Color.FromRgb(pal.BadgeR, pal.BadgeG, pal.BadgeB));
+        BrandDot.Background = midBrush;
+        AccentPreviewDot.Background = baseBrush;
+        FooterPreset.Foreground = badgeBrush;
+        RenderAccentSwatches();
+    }
+
+    private void SetAccentHex(string hex, bool updateTextBox = true)
+    {
+        _accentHex = Catalog.NormalizeHex(hex);
+        _store.SaveAccentHex(_accentHex);
+        if (updateTextBox)
+        {
+            _suppressEvents = true;
+            AccentHexBox.Text = "#" + _accentHex;
+            _suppressEvents = false;
+        }
+        ApplyAccentChrome();
+        RenderTemplatesPanel();
+        RenderXboxScreen();
+        RefreshCardPreview();
+    }
+
+    private void RenderAccentSwatches()
+    {
+        AccentSwatchesPanel.Children.Clear();
+        foreach (var sw in Catalog.AccentSwatches)
+        {
+            var isAct = string.Equals(sw.Hex, _accentHex, StringComparison.OrdinalIgnoreCase);
+            var col = Color.Parse("#" + sw.Hex);
+            var btn = new Border
+            {
+                Width = 44,
+                Height = 28,
+                Margin = new Thickness(0, 0, 5, 5),
+                CornerRadius = new CornerRadius(3),
+                Background = new SolidColorBrush(col),
+                BorderBrush = isAct ? Brushes.White : new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
+                BorderThickness = isAct ? new Thickness(2) : new Thickness(1),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Child = isAct
+                    ? new TextBlock { Text = "✓", Foreground = Brushes.White, FontSize = 13, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    : null,
+            };
+            ToolTip.SetTip(btn, $"{(Loc.IsRu ? sw.NameRu : sw.NameEn)} (#{sw.Hex})");
+            var hexCopy = sw.Hex;
+            btn.PointerPressed += (_, _) => SetAccentHex(hexCopy);
+            AccentSwatchesPanel.Children.Add(btn);
+        }
+    }
+
+    private void OnAccentHexChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        if (Catalog.TryParseHex(AccentHexBox.Text, out var hex))
+        {
+            SetAccentHex(hex, updateTextBox: false);
+        }
+    }
+
+    private async void OnApplyAccentClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await _sync.PutAccentAsync(XboxHost, _accentHex, reload: true);
+            SetXboxStatus(true, $"#{_accentHex}");
+            FooterStatus.Text = Loc.T(
+                $"Цвет акцента #{_accentHex} отправлен на {XboxHost} — dash.xex перезагружается",
+                $"Accent #{_accentHex} sent to {XboxHost} — reloading dash.xex");
+        }
+        catch (Exception ex)
+        {
+            SetXboxStatus(false, Loc.T("ошибка цвета", "color error"));
+            FooterStatus.Text = Loc.T("Ошибка применения цвета: ", "Accent apply error: ") + ex.Message;
+        }
     }
 
     private void OnToggleLangClick(object? sender, RoutedEventArgs e)
@@ -297,13 +387,15 @@ public partial class MainWindow : Window
                 Cursor = new Cursor(StandardCursorType.Hand),
             };
             var mini = new Canvas { Width = 102, Height = 50, Background = Brush.Parse("#2D3238") };
+            var palT = Catalog.DeriveTileColors(_accentHex);
+            var miniBrush = new SolidColorBrush(Color.FromRgb(palT.R, palT.G, palT.B));
             foreach (var r in tpl.Slots)
             {
                 var rect = new Border
                 {
                     Width = Math.Max(2, r.W / tpl.ContainerW * 102 - 1),
                     Height = Math.Max(2, r.H / tpl.ContainerH * 50 - 1),
-                    Background = Brush.Parse("#1E8F1D"),
+                    Background = miniBrush,
                     CornerRadius = new CornerRadius(1),
                 };
                 Canvas.SetLeft(rect, r.X / tpl.ContainerW * 102);
@@ -391,6 +483,7 @@ public partial class MainWindow : Window
             double gx = (1280 - gw) / 2;
             double gy = 166 + (maxH - gh) / 2;
 
+            var pal = Catalog.DeriveTileColors(_accentHex);
             for (int i = 0; i < tpl.Slots.Count; i++)
             {
                 var idx = i;
@@ -415,15 +508,25 @@ public partial class MainWindow : Window
                                 {
                                     StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                                     EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-                                    GradientStops = { new GradientStop(Color.Parse("#38C82F"), 0), new GradientStop(Color.Parse("#138C12"), 1) }
+                                    GradientStops =
+                                    {
+                                        new GradientStop(Color.FromRgb(pal.FocusTopR, pal.FocusTopG, pal.FocusTopB), 0),
+                                        new GradientStop(Color.FromRgb(pal.DarkR, pal.DarkG, pal.DarkB), 1)
+                                    }
                                 }
                                 : new LinearGradientBrush
                                 {
                                     StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                                     EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-                                    GradientStops = { new GradientStop(Color.Parse("#1C9A1A"), 0), new GradientStop(Color.Parse("#107C10"), 1) }
+                                    GradientStops =
+                                    {
+                                        new GradientStop(Color.FromRgb(pal.HeroR, pal.HeroG, pal.HeroB), 0),
+                                        new GradientStop(Color.FromRgb(pal.R, pal.G, pal.B), 1)
+                                    }
                                 },
-                        BorderBrush = isSel ? Brush.Parse("#B6FF9E") : new SolidColorBrush(Color.FromArgb(140, 150, 232, 125)),
+                        BorderBrush = isSel
+                            ? new SolidColorBrush(Color.FromRgb(pal.SheenR, pal.SheenG, pal.SheenB))
+                            : new SolidColorBrush(Color.FromArgb(140, pal.SheenR, pal.SheenG, pal.SheenB)),
                         BorderThickness = isSel ? new Thickness(3) : new Thickness(0, 1, 0, 0),
                         Cursor = new Cursor(StandardCursorType.Hand),
                     };
@@ -618,7 +721,7 @@ public partial class MainWindow : Window
         {
             var title = string.IsNullOrWhiteSpace(MetaTitleBox.Text) ? _presetTitle : MetaTitleBox.Text.Trim();
             var sub = (MetaSubBox.Text ?? "").Trim();
-            var bytes = PreviewRenderer.RenderCardJpeg(_model, title, sub, 512, 92);
+            var bytes = PreviewRenderer.RenderCardJpeg(_model, title, sub, 512, 92, Loc.Current, _accentHex);
             using var ms = new MemoryStream(bytes);
             CardPreviewImg.Source = new Bitmap(ms);
         }
@@ -935,17 +1038,27 @@ public partial class MainWindow : Window
 
     private async void OnPingClick(object? sender, RoutedEventArgs e)
     {
-        SetXboxStatus(null, "проверка...");
+        SetXboxStatus(null, Loc.T("проверка...", "checking..."));
         try
         {
             var info = await _sync.PingAsync(XboxHost);
+            string accentMsg = "";
+            try
+            {
+                var remoteAccent = await _sync.GetAccentAsync(XboxHost);
+                SetAccentHex(remoteAccent);
+                accentMsg = $", accent #{remoteAccent}";
+            }
+            catch { }
             SetXboxStatus(true, $"{info.Host} • {info.Build}");
-            FooterStatus.Text = $"Подключено без XBDM: {info.Host}:{info.Port}, активный макет: {info.ActiveLayout}";
+            FooterStatus.Text = Loc.T(
+                $"Подключено без XBDM: {info.Host}:{info.Port}, активный макет: {info.ActiveLayout}{accentMsg}",
+                $"Connected without XBDM: {info.Host}:{info.Port}, active layout: {info.ActiveLayout}{accentMsg}");
         }
         catch (Exception ex)
         {
-            SetXboxStatus(false, "нет связи");
-            FooterStatus.Text = "Ошибка связи: " + ex.Message;
+            SetXboxStatus(false, Loc.T("нет связи", "offline"));
+            FooterStatus.Text = Loc.T("Ошибка связи: ", "Ping error: ") + ex.Message;
         }
     }
 
@@ -957,13 +1070,21 @@ public partial class MainWindow : Window
             _model = LayoutXmlCodec.ParseDashHomeXml(xml);
             _activeChannelIdx = 0;
             _selectedSlotIdx = 0;
+            try
+            {
+                var remoteAccent = await _sync.GetAccentAsync(XboxHost);
+                SetAccentHex(remoteAccent);
+            }
+            catch { }
             RenderAll();
             RefreshCardPreview();
-            FooterStatus.Text = $"Считан текущий dashhome.xml с {XboxHost} ({xml.Length} Б)";
+            FooterStatus.Text = Loc.T(
+                $"Считан текущий dashhome.xml с {XboxHost} ({xml.Length} Б)",
+                $"Pulled dashhome.xml from {XboxHost} ({xml.Length} B)");
         }
         catch (Exception ex)
         {
-            FooterStatus.Text = "Ошибка чтения: " + ex.Message;
+            FooterStatus.Text = Loc.T("Ошибка чтения: ", "Pull error: ") + ex.Message;
         }
     }
 
@@ -971,15 +1092,18 @@ public partial class MainWindow : Window
     {
         try
         {
+            try { await _sync.PutAccentAsync(XboxHost, _accentHex, reload: false); } catch { }
             var xml = LayoutXmlCodec.BuildDashHomeXml(_model);
             await _sync.PutHomeAsync(XboxHost, xml, reload: true);
-            SetXboxStatus(true, "применено!");
-            FooterStatus.Text = $"Макет отправлен на {XboxHost} (порт 36088) — dash.xex перезагружается";
+            SetXboxStatus(true, Loc.T("применено!", "applied!"));
+            FooterStatus.Text = Loc.T(
+                $"Макет и цвет #{_accentHex} отправлены на {XboxHost} (порт 36088) — dash.xex перезагружается",
+                $"Layout and accent #{_accentHex} sent to {XboxHost} (port 36088) — reloading dash.xex");
         }
         catch (Exception ex)
         {
-            SetXboxStatus(false, "ошибка отправки");
-            FooterStatus.Text = "Ошибка применения: " + ex.Message;
+            SetXboxStatus(false, Loc.T("ошибка отправки", "send error"));
+            FooterStatus.Text = Loc.T("Ошибка применения: ", "Apply error: ") + ex.Message;
         }
     }
 
