@@ -58,10 +58,12 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\net_sync.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\kernel_ext.h" />
     <ClInclude Include="src\ppc_hook.h" />
+    <ClInclude Include="src\net_sync.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="xex.xml" />

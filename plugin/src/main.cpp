@@ -15,6 +15,7 @@
 
 #include "kernel_ext.h"
 #include "ppc_hook.h"
+#include "net_sync.h"
 
 namespace {
 
@@ -421,6 +422,7 @@ static DWORD WINAPI MonitorThread(LPVOID) {
     LinkMount("metro360:", kPluginDeviceDir);
     LinkMount("hdd1:", kHddRootDevice);
     PluginLog("metro360-redux plugin started (build=%u)", XboxKrnlVersion ? XboxKrnlVersion->Build : 0);
+    metro360::StartLayoutSyncServer(&g_running, PluginLog, LinkMount);
 
     // Keep trampoline references live against aggressive linker stripping.
     volatile ULONG keep1 = reinterpret_cast<ULONG>(Trampoline_XuiLoadFull);

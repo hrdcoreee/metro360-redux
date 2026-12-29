@@ -1,0 +1,969 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using Metro360Studio.Models;
+using Metro360Studio.Services;
+using Path = System.IO.Path;
+
+namespace Metro360Studio.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly PresetStore _store = new();
+    private readonly MetroSyncClient _sync = new();
+
+    private DashManifest _model = new();
+    private string _presetId = "grid4x2";
+    private string _presetTitle = "Сетка 4×2";
+    private string _presetSubtitle = "";
+    private int _activeChannelIdx;
+    private int _selectedSlotIdx;
+    private bool _suppressEvents;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        PopulateActionCombo();
+        LoadInitialState();
+    }
+
+    private void PopulateActionCombo()
+    {
+        ActionCombo.ItemsSource = Catalog.Actions.Select(a => a.Label).ToList();
+        ActionCombo.SelectedIndex = -1;
+    }
+
+    private void LoadInitialState()
+    {
+        var presets = _store.LoadIndex();
+        if (presets.Count > 0)
+        {
+            LoadPreset(presets[0].Id);
+        }
+        else
+        {
+            _model = PresetStore.CreateDefaultModel("epix://template6hd.xur");
+            RenderAll();
+        }
+    }
+
+    private void LoadPreset(string id)
+    {
+        var entry = _store.LoadIndex().FirstOrDefault(p => p.Id == id);
+        _presetId = entry?.Id ?? id;
+        _presetTitle = entry?.Title ?? id;
+        _presetSubtitle = entry?.Subtitle ?? "";
+        _model = _store.LoadPresetModel(_presetId);
+        _activeChannelIdx = 0;
+        _selectedSlotIdx = 0;
+
+        _suppressEvents = true;
+        MetaTitleBox.Text = _presetTitle;
+        MetaSubBox.Text = _presetSubtitle;
+        _suppressEvents = false;
+
+        FooterPreset.Text = $"Пресет: {_presetTitle} ({_presetId}.xml)";
+        RenderAll();
+        RefreshCardPreview();
+    }
+
+    private DashChannel? CurrentChannel()
+    {
+        if (_model.Channels.Count == 0) return null;
+        _activeChannelIdx = Math.Clamp(_activeChannelIdx, 0, _model.Channels.Count - 1);
+        return _model.Channels[_activeChannelIdx];
+    }
+
+    private DashSlot? CurrentSlot()
+    {
+        var ch = CurrentChannel();
+        if (ch == null || _selectedSlotIdx < 0 || _selectedSlotIdx >= ch.Slots.Count) return null;
+        return ch.Slots[_selectedSlotIdx];
+    }
+
+    private void RenderAll()
+    {
+        RenderPresetsPanel();
+        RenderChannelsPanel();
+        RenderTemplatesPanel();
+        RenderXboxScreen();
+        RenderInspector();
+    }
+
+    private void RenderPresetsPanel()
+    {
+        PresetsPanel.Children.Clear();
+        var presets = _store.LoadIndex();
+        foreach (var p in presets)
+        {
+            var isAct = p.Id == _presetId;
+            var card = new Border
+            {
+                Width = 116,
+                Margin = new Thickness(0, 0, 8, 8),
+                Padding = new Thickness(4),
+                CornerRadius = new CornerRadius(4),
+                Background = Brush.Parse(isAct ? "#1E2D1D" : "#20252C"),
+                BorderBrush = Brush.Parse(isAct ? "#58D04A" : "#2C333C"),
+                BorderThickness = new Thickness(1),
+                Cursor = new Cursor(StandardCursorType.Hand),
+            };
+
+            var stack = new StackPanel { Spacing = 4 };
+            Bitmap? bmp = null;
+            try
+            {
+                var bytes = _store.LoadPreviewBytes(p);
+                using var ms = new MemoryStream(bytes);
+                bmp = new Bitmap(ms);
+            }
+            catch { }
+
+            stack.Children.Add(new Border
+            {
+                Width = 106,
+                Height = 106,
+                CornerRadius = new CornerRadius(2),
+                ClipToBounds = true,
+                Background = Brush.Parse("#0E1013"),
+                Child = new Image { Source = bmp, Stretch = Stretch.UniformToFill },
+            });
+
+            var row = new DockPanel();
+            var title = new TextBlock
+            {
+                Text = p.Title,
+                FontSize = 11,
+                FontWeight = FontWeight.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            if (presets.Count > 1)
+            {
+                var del = new Button
+                {
+                    Content = "×",
+                    Padding = new Thickness(4, 0),
+                    FontSize = 11,
+                    Margin = new Thickness(3, 0, 0, 0),
+                };
+                del.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    DeletePresetById(p.Id);
+                };
+                DockPanel.SetDock(del, Dock.Right);
+                row.Children.Add(del);
+            }
+            row.Children.Add(title);
+            stack.Children.Add(row);
+
+            card.Child = stack;
+            card.PointerPressed += (_, _) => LoadPreset(p.Id);
+            PresetsPanel.Children.Add(card);
+        }
+    }
+
+    private void RenderChannelsPanel()
+    {
+        ChannelsPanel.Children.Clear();
+        var defId = (_model.DefaultChannelId ?? "").ToUpperInvariant();
+
+        for (int i = 0; i < _model.Channels.Count; i++)
+        {
+            var idx = i;
+            var ch = _model.Channels[i];
+            var tpl = Catalog.GetTemplate(ch.Template);
+            var isAct = idx == _activeChannelIdx;
+
+            var b = new Border
+            {
+                Padding = new Thickness(8, 6),
+                CornerRadius = new CornerRadius(3),
+                Background = Brush.Parse(isAct ? "#1E2D1D" : "#20252C"),
+                BorderBrush = Brush.Parse(isAct ? "#24A622" : "Transparent"),
+                BorderThickness = new Thickness(1),
+                Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            var dock = new DockPanel();
+            var badge = new TextBlock
+            {
+                Text = $"{ch.Slots.Count}/{tpl.Slots.Count}",
+                FontSize = 10,
+                Foreground = Brush.Parse("#98A2AE"),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            DockPanel.SetDock(badge, Dock.Right);
+            dock.Children.Add(badge);
+
+            var star = new TextBlock
+            {
+                Text = ch.Id.Equals(defId, StringComparison.OrdinalIgnoreCase) ? "★ " : "",
+                Foreground = Brush.Parse("#58D04A"),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            DockPanel.SetDock(star, Dock.Left);
+            dock.Children.Add(star);
+
+            dock.Children.Add(new TextBlock
+            {
+                Text = Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(ch.Description) ? ch.Id : ch.Description),
+                FontWeight = FontWeight.SemiBold,
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            b.Child = dock;
+            b.PointerPressed += (_, _) =>
+            {
+                _activeChannelIdx = idx;
+                _selectedSlotIdx = 0;
+                RenderAll();
+            };
+            ChannelsPanel.Children.Add(b);
+        }
+
+        var cur = CurrentChannel();
+        if (cur != null)
+        {
+            _suppressEvents = true;
+            ChIdBox.Text = cur.Id;
+            ChDescBox.Text = Catalog.ResolveDisplayText(cur.Description);
+            ChDefaultCheck.IsChecked = cur.Id.Equals(defId, StringComparison.OrdinalIgnoreCase);
+            _suppressEvents = false;
+        }
+    }
+
+    private void RenderTemplatesPanel()
+    {
+        TemplatesPanel.Children.Clear();
+        var cur = CurrentChannel();
+        var curKey = cur != null ? Catalog.GetTemplate(cur.Template).Key : "";
+
+        foreach (var tpl in Catalog.Templates)
+        {
+            var isAct = tpl.Key == curKey;
+            var card = new Border
+            {
+                Width = 116,
+                Margin = new Thickness(0, 0, 8, 8),
+                Padding = new Thickness(6),
+                CornerRadius = new CornerRadius(3),
+                Background = Brush.Parse(isAct ? "#1E2D1D" : "#20252C"),
+                BorderBrush = Brush.Parse(isAct ? "#58D04A" : "#2C333C"),
+                BorderThickness = new Thickness(1),
+                Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            var mini = new Canvas { Width = 102, Height = 50, Background = Brush.Parse("#2D3238") };
+            foreach (var r in tpl.Slots)
+            {
+                var rect = new Border
+                {
+                    Width = Math.Max(2, r.W / tpl.ContainerW * 102 - 1),
+                    Height = Math.Max(2, r.H / tpl.ContainerH * 50 - 1),
+                    Background = Brush.Parse("#1E8F1D"),
+                    CornerRadius = new CornerRadius(1),
+                };
+                Canvas.SetLeft(rect, r.X / tpl.ContainerW * 102);
+                Canvas.SetTop(rect, r.Y / tpl.ContainerH * 50);
+                mini.Children.Add(rect);
+            }
+            card.Child = new StackPanel
+            {
+                Spacing = 3,
+                Children =
+                {
+                    mini,
+                    new TextBlock { Text = tpl.Name, FontSize = 11, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = tpl.ShortLabel, FontSize = 10, Foreground = Brush.Parse("#98A2AE") },
+                }
+            };
+            card.PointerPressed += (_, _) =>
+            {
+                var ch = CurrentChannel();
+                if (ch == null) return;
+                ch.Template = tpl.Uri;
+                if (_selectedSlotIdx >= ch.Slots.Count)
+                    _selectedSlotIdx = Math.Max(0, ch.Slots.Count - 1);
+                RenderAll();
+                RefreshCardPreview();
+            };
+            TemplatesPanel.Children.Add(card);
+        }
+    }
+
+    private void RenderXboxScreen()
+    {
+        XboxCanvas.Children.Clear();
+
+        // Top right badge
+        var ver = new TextBlock
+        {
+            Text = "Metro360 • 2.0.17559.0",
+            Foreground = new SolidColorBrush(Color.FromArgb(215, 255, 255, 255)),
+            FontSize = 17,
+            FontWeight = FontWeight.SemiBold,
+        };
+        Canvas.SetRight(ver, 72);
+        Canvas.SetTop(ver, 30);
+        XboxCanvas.Children.Add(ver);
+
+        // Channel tabs
+        var tabRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 40 };
+        for (int i = 0; i < _model.Channels.Count; i++)
+        {
+            var idx = i;
+            var ch = _model.Channels[i];
+            var isAct = idx == _activeChannelIdx;
+            var t = new TextBlock
+            {
+                Text = Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(ch.Description) ? ch.Id : ch.Description),
+                FontSize = 34,
+                FontWeight = isAct ? FontWeight.SemiBold : FontWeight.Light,
+                Foreground = new SolidColorBrush(isAct ? Colors.White : Color.FromArgb(165, 255, 255, 255)),
+                Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            t.PointerPressed += (_, _) =>
+            {
+                _activeChannelIdx = idx;
+                _selectedSlotIdx = 0;
+                RenderAll();
+            };
+            tabRow.Children.Add(t);
+        }
+        Canvas.SetLeft(tabRow, 128);
+        Canvas.SetTop(tabRow, 76);
+        XboxCanvas.Children.Add(tabRow);
+
+        // Active channel XUR8 tile grid (centered inside 1280x720)
+        var cur = CurrentChannel();
+        if (cur != null)
+        {
+            var tpl = Catalog.GetTemplate(cur.Template);
+            StageTitle.Text = $"Предпросмотр: {Catalog.ResolveDisplayText(cur.Description)} — {tpl.Name} ({cur.Slots.Count}/{tpl.Slots.Count})";
+
+            double maxW = 1040, maxH = 404;
+            double scale = Math.Min(maxW / tpl.ContainerW, maxH / tpl.ContainerH);
+            double gw = tpl.ContainerW * scale;
+            double gh = tpl.ContainerH * scale;
+            double gx = (1280 - gw) / 2;
+            double gy = 166 + (maxH - gh) / 2;
+
+            for (int i = 0; i < tpl.Slots.Count; i++)
+            {
+                var idx = i;
+                var r = tpl.Slots[i];
+                double rx = gx + r.X * scale;
+                double ry = gy + r.Y * scale;
+                double rw = r.W * scale;
+                double rh = r.H * scale;
+
+                if (idx < cur.Slots.Count)
+                {
+                    var sl = cur.Slots[idx];
+                    bool isSel = idx == _selectedSlotIdx;
+                    var tile = new Border
+                    {
+                        Width = rw,
+                        Height = rh,
+                        Background = !sl.Enabled
+                            ? new SolidColorBrush(Color.Parse("#4E5650"))
+                            : isSel
+                                ? new LinearGradientBrush
+                                {
+                                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                                    EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                                    GradientStops = { new GradientStop(Color.Parse("#38C82F"), 0), new GradientStop(Color.Parse("#138C12"), 1) }
+                                }
+                                : new LinearGradientBrush
+                                {
+                                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                                    EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                                    GradientStops = { new GradientStop(Color.Parse("#1C9A1A"), 0), new GradientStop(Color.Parse("#107C10"), 1) }
+                                },
+                        BorderBrush = isSel ? Brush.Parse("#B6FF9E") : new SolidColorBrush(Color.FromArgb(140, 150, 232, 125)),
+                        BorderThickness = isSel ? new Thickness(3) : new Thickness(0, 1, 0, 0),
+                        Cursor = new Cursor(StandardCursorType.Hand),
+                    };
+
+                    var grid = new Grid();
+                    var icon = new PathIcon
+                    {
+                        Data = Geometry.Parse(Catalog.SvgPathForGlyph(Catalog.GlyphForSlot(sl))),
+                        Foreground = Brushes.White,
+                        Width = Math.Clamp(Math.Min(rw, rh) * 0.34, 28, 86),
+                        Height = Math.Clamp(Math.Min(rw, rh) * 0.34, 28, 86),
+                        Margin = new Thickness(0, 0, 0, 20),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    };
+                    grid.Children.Add(icon);
+
+                    var num = new TextBlock
+                    {
+                        Text = (idx + 1).ToString(),
+                        FontSize = 14,
+                        FontWeight = FontWeight.Bold,
+                        Foreground = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                        Margin = new Thickness(10, 6, 0, 0),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        VerticalAlignment = VerticalAlignment.Top,
+                    };
+                    grid.Children.Add(num);
+
+                    var lbl = new TextBlock
+                    {
+                        Text = Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(sl.Description) ? sl.Name : sl.Description),
+                        FontSize = Math.Clamp(rw * 0.082, 15, 24),
+                        FontWeight = r.Hero ? FontWeight.SemiBold : FontWeight.Normal,
+                        Foreground = Brushes.White,
+                        Margin = new Thickness(12, 0, 12, 10),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    };
+                    grid.Children.Add(lbl);
+
+                    tile.Child = grid;
+                    tile.PointerPressed += (_, _) =>
+                    {
+                        _selectedSlotIdx = idx;
+                        RenderXboxScreen();
+                        RenderInspector();
+                    };
+                    Canvas.SetLeft(tile, rx);
+                    Canvas.SetTop(tile, ry);
+                    tile.ZIndex = isSel ? 10 : 1;
+                    XboxCanvas.Children.Add(tile);
+                }
+                else
+                {
+                    var empty = new Border
+                    {
+                        Width = rw,
+                        Height = rh,
+                        Background = new SolidColorBrush(Color.FromArgb(65, 40, 45, 50)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                        BorderThickness = new Thickness(2),
+                        Cursor = new Cursor(StandardCursorType.Hand),
+                        Child = new StackPanel
+                        {
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Children =
+                            {
+                                new TextBlock { Text = "+", FontSize = 38, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
+                                new TextBlock { Text = $"Слот {idx + 1}", FontSize = 15, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
+                            }
+                        }
+                    };
+                    empty.PointerPressed += (_, _) => AddTileToCurrentChannel();
+                    Canvas.SetLeft(empty, rx);
+                    Canvas.SetTop(empty, ry);
+                    XboxCanvas.Children.Add(empty);
+                }
+            }
+        }
+
+        // Bottom (A) Выбрать legend
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        footer.Children.Add(new Border
+        {
+            Width = 34, Height = 34, CornerRadius = new CornerRadius(17),
+            Background = Brush.Parse("#36C428"),
+            Child = new TextBlock { Text = "A", FontWeight = FontWeight.ExtraBold, FontSize = 19, Foreground = Brush.Parse("#0D2B0A"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+        });
+        footer.Children.Add(new TextBlock
+        {
+            Text = "Выбрать",
+            FontSize = 23,
+            Foreground = Brushes.White,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        Canvas.SetLeft(footer, 96);
+        Canvas.SetBottom(footer, 38);
+        XboxCanvas.Children.Add(footer);
+    }
+
+    private void RenderInspector()
+    {
+        var ch = CurrentChannel();
+        var sl = CurrentSlot();
+        if (ch == null || sl == null)
+        {
+            SlotBadge.Text = "Слот —";
+            InspectorEmpty.IsVisible = true;
+            InspectorForm.IsVisible = false;
+            return;
+        }
+
+        SlotBadge.Text = $"Слот {_selectedSlotIdx + 1} / {Catalog.GetTemplate(ch.Template).Slots.Count}";
+        InspectorEmpty.IsVisible = false;
+        InspectorForm.IsVisible = true;
+
+        _suppressEvents = true;
+        SlotDescBox.Text = Catalog.ResolveDisplayText(sl.Description);
+        SlotNameBox.Text = sl.Name;
+        SlotDefPathBox.Text = sl.DefinitionPath;
+        DefPathGroup.IsVisible = sl.IsDefinitionSlot;
+        StandardSlotGroup.IsVisible = !sl.IsDefinitionSlot;
+        SlotCmdBox.Text = sl.Cmd;
+        SlotParamBox.Text = sl.Param;
+        SlotParam2Box.Text = sl.Param2;
+        SlotShallowBox.Text = sl.ShallowImg;
+        SlotCtrlCheck.IsChecked = sl.ControllerRequired;
+        SlotEnabledCheck.IsChecked = sl.Enabled;
+        ActionCombo.SelectedIndex = -1;
+        _suppressEvents = false;
+
+        RenderIconPicker();
+    }
+
+    private void RenderIconPicker()
+    {
+        IconPickerPanel.Children.Clear();
+        var sl = CurrentSlot();
+        var q = (IconSearchBox.Text ?? "").Trim().ToLowerInvariant();
+        var curIcon = (sl?.Icon ?? "").ToLowerInvariant();
+
+        foreach (var ic in Catalog.Icons)
+        {
+            if (q.Length > 0 &&
+                !ic.Label.Contains(q, StringComparison.OrdinalIgnoreCase) &&
+                !ic.Path.Contains(q, StringComparison.OrdinalIgnoreCase) &&
+                !ic.Category.Contains(q, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var isAct = ic.Path.Equals(curIcon, StringComparison.OrdinalIgnoreCase);
+            var btn = new Border
+            {
+                Width = 48,
+                Height = 48,
+                Margin = new Thickness(0, 0, 4, 4),
+                CornerRadius = new CornerRadius(3),
+                Background = Brush.Parse(isAct ? "#1D5E19" : "#191D22"),
+                BorderBrush = Brush.Parse(isAct ? "#58D04A" : "#262D35"),
+                BorderThickness = new Thickness(1),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Child = new PathIcon
+                {
+                    Data = Geometry.Parse(Catalog.SvgPathForGlyph(ic.Glyph)),
+                    Foreground = Brushes.White,
+                    Width = 22,
+                    Height = 22,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                }
+            };
+            ToolTip.SetTip(btn, $"{ic.Label} ({ic.Path})");
+            btn.PointerPressed += (_, _) =>
+            {
+                var s = CurrentSlot();
+                if (s == null) return;
+                s.Icon = ic.Path;
+                s.ShallowImg = "";
+                RenderXboxScreen();
+                RenderInspector();
+                RefreshCardPreview();
+            };
+            IconPickerPanel.Children.Add(btn);
+        }
+    }
+
+    private void RefreshCardPreview()
+    {
+        try
+        {
+            var title = string.IsNullOrWhiteSpace(MetaTitleBox.Text) ? _presetTitle : MetaTitleBox.Text.Trim();
+            var sub = (MetaSubBox.Text ?? "").Trim();
+            var bytes = PreviewRenderer.RenderCardJpeg(_model, title, sub, 512, 92);
+            using var ms = new MemoryStream(bytes);
+            CardPreviewImg.Source = new Bitmap(ms);
+        }
+        catch (Exception ex)
+        {
+            FooterStatus.Text = "Ошибка превью: " + ex.Message;
+        }
+    }
+
+    private void SetXboxStatus(bool? ok, string text)
+    {
+        StatusText.Text = text;
+        if (ok == true)
+        {
+            StatusDot.Fill = Brush.Parse("#58D04A");
+            StatusPill.BorderBrush = Brush.Parse("#2F5B2D");
+            StatusText.Foreground = Brush.Parse("#C7F0C2");
+        }
+        else if (ok == false)
+        {
+            StatusDot.Fill = Brush.Parse("#E05252");
+            StatusPill.BorderBrush = Brush.Parse("#6E2E2E");
+            StatusText.Foreground = Brush.Parse("#FFB3B3");
+        }
+        else
+        {
+            StatusDot.Fill = Brush.Parse("#D4961A");
+            StatusPill.BorderBrush = Brush.Parse("#5E481B");
+            StatusText.Foreground = Brush.Parse("#F5DCA0");
+        }
+    }
+
+    // ---- UI Handlers ----
+
+    private void OnChannelMetaChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        var ch = CurrentChannel();
+        if (ch == null) return;
+        var oldId = ch.Id;
+        if (!string.IsNullOrWhiteSpace(ChIdBox.Text)) ch.Id = ChIdBox.Text.Trim();
+        ch.Description = ChDescBox.Text ?? "";
+        if (_model.DefaultChannelId == oldId) _model.DefaultChannelId = ch.Id;
+        RenderChannelsPanel();
+        RenderXboxScreen();
+    }
+
+    private void OnChannelDefaultChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        var ch = CurrentChannel();
+        if (ch != null && ChDefaultCheck.IsChecked == true)
+        {
+            _model.DefaultChannelId = ch.Id;
+            RenderChannelsPanel();
+            RefreshCardPreview();
+        }
+    }
+
+    private void OnAddChannelClick(object? sender, RoutedEventArgs e)
+    {
+        var n = _model.Channels.Count + 1;
+        _model.Channels.Add(new DashChannel { Id = $"TAB{n}", Description = $"вкладка {n}", Template = "epix://template6hd.xur" });
+        _activeChannelIdx = _model.Channels.Count - 1;
+        _selectedSlotIdx = 0;
+        RenderAll();
+        RefreshCardPreview();
+    }
+
+    private void OnDeleteChannelClick(object? sender, RoutedEventArgs e)
+    {
+        if (_model.Channels.Count <= 1) { FooterStatus.Text = "Нужна хотя бы одна вкладка"; return; }
+        _model.Channels.RemoveAt(_activeChannelIdx);
+        _activeChannelIdx = Math.Max(0, _activeChannelIdx - 1);
+        _selectedSlotIdx = 0;
+        _model.DefaultChannelId = _model.Channels[0].Id;
+        RenderAll();
+        RefreshCardPreview();
+    }
+
+    private void AddTileToCurrentChannel()
+    {
+        var ch = CurrentChannel();
+        if (ch == null) return;
+        var max = Catalog.GetTemplate(ch.Template).Slots.Count;
+        if (ch.Slots.Count >= max) return;
+        ch.Slots.Add(new DashSlot
+        {
+            Name = "Tile",
+            Description = "Новая плитка",
+            Icon = "common://ico_64x_Apps.png",
+            Cmd = "EcNavToURI",
+            Param = "applibrary:_LibraryType=apps;",
+            Enabled = true,
+        });
+        _selectedSlotIdx = ch.Slots.Count - 1;
+        RenderAll();
+        RefreshCardPreview();
+    }
+
+    private void OnMoveLeftClick(object? sender, RoutedEventArgs e) => MoveSlot(-1);
+    private void OnMoveRightClick(object? sender, RoutedEventArgs e) => MoveSlot(1);
+
+    private void MoveSlot(int delta)
+    {
+        var ch = CurrentChannel();
+        if (ch == null) return;
+        int i = _selectedSlotIdx;
+        int j = i + delta;
+        if (j < 0 || j >= ch.Slots.Count) return;
+        (ch.Slots[i], ch.Slots[j]) = (ch.Slots[j], ch.Slots[i]);
+        _selectedSlotIdx = j;
+        RenderXboxScreen();
+        RenderInspector();
+        RefreshCardPreview();
+    }
+
+    private void OnDeleteSlotClick(object? sender, RoutedEventArgs e)
+    {
+        var ch = CurrentChannel();
+        if (ch == null || _selectedSlotIdx >= ch.Slots.Count) return;
+        ch.Slots.RemoveAt(_selectedSlotIdx);
+        _selectedSlotIdx = Math.Clamp(_selectedSlotIdx, 0, Math.Max(0, ch.Slots.Count - 1));
+        RenderAll();
+        RefreshCardPreview();
+    }
+
+    private void OnActionPresetSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents || ActionCombo.SelectedIndex < 0) return;
+        var sl = CurrentSlot();
+        if (sl == null) return;
+        var a = Catalog.Actions[ActionCombo.SelectedIndex];
+        sl.DefinitionPath = a.IsDefinition ? a.DefinitionPath : "";
+        sl.Cmd = a.IsDefinition ? "" : a.Cmd;
+        sl.Param = a.IsDefinition ? "" : a.Param;
+        sl.Param2 = a.IsDefinition ? "" : a.Param2;
+        sl.Icon = a.Icon;
+        sl.Description = a.DefaultDesc;
+        sl.Name = a.DefaultName;
+        sl.ShallowImg = "";
+        sl.ControllerRequired = a.ControllerRequired;
+        sl.Enabled = true;
+        RenderAll();
+        RefreshCardPreview();
+    }
+
+    private void OnSlotFieldChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        var sl = CurrentSlot();
+        if (sl == null) return;
+        sl.Description = SlotDescBox.Text ?? "";
+        sl.Name = SlotNameBox.Text ?? "";
+        sl.DefinitionPath = SlotDefPathBox.Text ?? "";
+        sl.Cmd = SlotCmdBox.Text ?? "";
+        sl.Param = SlotParamBox.Text ?? "";
+        sl.Param2 = SlotParam2Box.Text ?? "";
+        sl.ShallowImg = SlotShallowBox.Text ?? "";
+        sl.ControllerRequired = SlotCtrlCheck.IsChecked == true;
+        sl.Enabled = SlotEnabledCheck.IsChecked != false;
+        RenderXboxScreen();
+    }
+
+    private void OnIconSearchChanged(object? sender, TextChangedEventArgs e) => RenderIconPicker();
+    private void OnCardMetaChanged(object? sender, TextChangedEventArgs e) { if (!_suppressEvents) RefreshCardPreview(); }
+    private void OnRefreshCardClick(object? sender, RoutedEventArgs e) => RefreshCardPreview();
+
+    private void OnNewPresetClick(object? sender, RoutedEventArgs e)
+    {
+        _presetId = "custom_" + Random.Shared.Next(100, 999);
+        _presetTitle = "Новый макет";
+        _presetSubtitle = "Пользовательский пресет";
+        _model = PresetStore.CreateDefaultModel("epix://template6hd.xur");
+        _activeChannelIdx = 0;
+        _selectedSlotIdx = 0;
+        _suppressEvents = true;
+        MetaTitleBox.Text = _presetTitle;
+        MetaSubBox.Text = _presetSubtitle;
+        _suppressEvents = false;
+        FooterPreset.Text = $"Новый пресет: {_presetId}.xml (не сохранён)";
+        RenderAll();
+        RefreshCardPreview();
+    }
+
+    private void OnSavePresetClick(object? sender, RoutedEventArgs e)
+    {
+        var title = string.IsNullOrWhiteSpace(MetaTitleBox.Text) ? _presetTitle : MetaTitleBox.Text.Trim();
+        var sub = (MetaSubBox.Text ?? "").Trim();
+        var entry = _store.SavePreset(_presetId, title, sub, _model, true);
+        _presetId = entry.Id;
+        _presetTitle = entry.Title;
+        _presetSubtitle = entry.Subtitle;
+        FooterPreset.Text = $"Сохранено: {entry.Title} ({entry.File})";
+        FooterStatus.Text = $"Пресет «{entry.Title}» сохранён + обновлён JPEG-превью ({entry.Preview})";
+        RenderPresetsPanel();
+        RefreshCardPreview();
+    }
+
+    private void DeletePresetById(string id)
+    {
+        try
+        {
+            _store.DeletePreset(id);
+            var list = _store.LoadIndex();
+            if (_presetId == id && list.Count > 0)
+                LoadPreset(list[0].Id);
+            else
+                RenderPresetsPanel();
+            FooterStatus.Text = $"Пресет «{id}» удалён";
+        }
+        catch (Exception ex)
+        {
+            FooterStatus.Text = "Ошибка удаления: " + ex.Message;
+        }
+    }
+
+    private async void OnImportXmlClick(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Импорт dashhome.xml",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("XML") { Patterns = new[] { "*.xml" } } }
+        });
+        if (files.Count == 0) return;
+        try
+        {
+            var xml = await File.ReadAllTextAsync(files[0].Path.LocalPath);
+            _model = LayoutXmlCodec.ParseDashHomeXml(xml);
+            _activeChannelIdx = 0;
+            _selectedSlotIdx = 0;
+            RenderAll();
+            RefreshCardPreview();
+            FooterStatus.Text = $"Импортирован {files[0].Name}";
+        }
+        catch (Exception ex)
+        {
+            FooterStatus.Text = "Ошибка импорта XML: " + ex.Message;
+        }
+    }
+
+    private async void OnExportXmlClick(object? sender, RoutedEventArgs e)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Экспорт dashhome.xml",
+            SuggestedFileName = "dashhome.xml",
+            DefaultExtension = "xml",
+        });
+        if (file == null) return;
+        await File.WriteAllTextAsync(file.Path.LocalPath, LayoutXmlCodec.BuildDashHomeXml(_model));
+        FooterStatus.Text = $"Сохранено в {file.Name}";
+    }
+
+    private async void OnExportUsbClick(object? sender, RoutedEventArgs e)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Выбери папку (или флешку) для экспорта набора metro360",
+            AllowMultiple = false,
+        });
+        if (folders.Count == 0) return;
+        try
+        {
+            var target = Path.Combine(folders[0].Path.LocalPath, "Plugins", "metro360");
+            Directory.CreateDirectory(Path.Combine(target, "layouts"));
+            Directory.CreateDirectory(Path.Combine(target, "previews"));
+            await File.WriteAllTextAsync(Path.Combine(target, "dashhome.xml"), LayoutXmlCodec.BuildDashHomeXml(_model));
+            var list = _store.LoadIndex();
+            await File.WriteAllTextAsync(Path.Combine(target, "layouts.xml"), LayoutXmlCodec.BuildLayoutsManifestXml(list));
+            foreach (var p in list)
+            {
+                var sx = Path.Combine(_store.LayoutsDir, p.File);
+                if (File.Exists(sx)) File.Copy(sx, Path.Combine(target, "layouts", p.File), true);
+                var sj = Path.Combine(_store.PreviewsDir, p.Preview);
+                if (File.Exists(sj)) File.Copy(sj, Path.Combine(target, "previews", p.Preview), true);
+            }
+            FooterStatus.Text = $"Экспортирован полный набор в {target}";
+        }
+        catch (Exception ex)
+        {
+            FooterStatus.Text = "Ошибка экспорта на USB: " + ex.Message;
+        }
+    }
+
+    // ---- Zero-XBDM LayoutSync (TCP/UDP 36088) ----
+
+    private string XboxHost => (HostBox.Text ?? "").Trim();
+
+    private async void OnDiscoverClick(object? sender, RoutedEventArgs e)
+    {
+        SetXboxStatus(null, "поиск в сети...");
+        try
+        {
+            var found = await _sync.DiscoverAsync(TimeSpan.FromSeconds(2.2));
+            if (found.Count == 0)
+            {
+                SetXboxStatus(false, "Xbox не найден");
+                FooterStatus.Text = "Консоль не ответила на UDP 36088 (проверь, что плагин metro360-redux запущен и ПК в одной сети)";
+                return;
+            }
+            var c = found[0];
+            HostBox.Text = c.Host;
+            SetXboxStatus(true, $"{c.Host} • v{c.Version}");
+            FooterStatus.Text = $"Найдено консолей: {found.Count}. Выбрана {c.Host}:{c.Port} (build {c.Build}, активный макет: {c.ActiveLayout})";
+        }
+        catch (Exception ex)
+        {
+            SetXboxStatus(false, "ошибка поиска");
+            FooterStatus.Text = "UDP discovery: " + ex.Message;
+        }
+    }
+
+    private async void OnPingClick(object? sender, RoutedEventArgs e)
+    {
+        SetXboxStatus(null, "проверка...");
+        try
+        {
+            var info = await _sync.PingAsync(XboxHost);
+            SetXboxStatus(true, $"{info.Host} • {info.Build}");
+            FooterStatus.Text = $"Подключено без XBDM: {info.Host}:{info.Port}, активный макет: {info.ActiveLayout}";
+        }
+        catch (Exception ex)
+        {
+            SetXboxStatus(false, "нет связи");
+            FooterStatus.Text = "Ошибка связи: " + ex.Message;
+        }
+    }
+
+    private async void OnPullClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var xml = await _sync.GetHomeAsync(XboxHost);
+            _model = LayoutXmlCodec.ParseDashHomeXml(xml);
+            _activeChannelIdx = 0;
+            _selectedSlotIdx = 0;
+            RenderAll();
+            RefreshCardPreview();
+            FooterStatus.Text = $"Считан текущий dashhome.xml с {XboxHost} ({xml.Length} Б)";
+        }
+        catch (Exception ex)
+        {
+            FooterStatus.Text = "Ошибка чтения: " + ex.Message;
+        }
+    }
+
+    private async void OnApplyReloadClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var xml = LayoutXmlCodec.BuildDashHomeXml(_model);
+            await _sync.PutHomeAsync(XboxHost, xml, reload: true);
+            SetXboxStatus(true, "применено!");
+            FooterStatus.Text = $"Макет отправлен на {XboxHost} (порт 36088) — dash.xex перезагружается";
+        }
+        catch (Exception ex)
+        {
+            SetXboxStatus(false, "ошибка отправки");
+            FooterStatus.Text = "Ошибка применения: " + ex.Message;
+        }
+    }
+
+    private async void OnSyncPresetsClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var progress = new Progress<string>(msg => FooterStatus.Text = msg);
+            await _sync.SyncPresetsAsync(XboxHost, _store, progress);
+            SetXboxStatus(true, "пресеты ОК");
+        }
+        catch (Exception ex)
+        {
+            SetXboxStatus(false, "ошибка синхр.");
+            FooterStatus.Text = "Ошибка синхронизации пресетов: " + ex.Message;
+        }
+    }
+}

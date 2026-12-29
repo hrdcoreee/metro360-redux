@@ -1,0 +1,248 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Metro360Studio.Views.MainWindow"
+        Title="Metro360 Studio — Редактор макета Xbox 360"
+        Width="1420" Height="860"
+        MinWidth="1160" MinHeight="700"
+        Background="#121518"
+        WindowStartupLocation="CenterScreen">
+  <Window.Styles>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#20252C" />
+      <Setter Property="BorderBrush" Value="#2C333C" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="Foreground" Value="#EEF2F5" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="#107C10" />
+      <Setter Property="BorderBrush" Value="#24A622" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.danger">
+      <Setter Property="Background" Value="#3A1D1D" />
+      <Setter Property="BorderBrush" Value="#6E2E2E" />
+      <Setter Property="Foreground" Value="#FFB0B0" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#101316" />
+      <Setter Property="BorderBrush" Value="#2C333C" />
+      <Setter Property="Foreground" Value="#EEF2F5" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Padding" Value="7,5" />
+    </Style>
+    <Style Selector="TextBlock.secTitle">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#98A2AE" />
+    </Style>
+    <Style Selector="TextBlock.fieldLbl">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="#98A2AE" />
+      <Setter Property="Margin" Value="0,6,0,2" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <!-- TOP BAR -->
+    <Border DockPanel.Dock="Top" Background="#15191D" BorderBrush="#2C333C" BorderThickness="0,3,0,1" Padding="12,8">
+      <DockPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" DockPanel.Dock="Left" VerticalAlignment="Center">
+          <Border Width="18" Height="18" CornerRadius="9" Background="#24A622" />
+          <TextBlock Text="Metro360 Studio" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+          <Border Width="1" Height="22" Background="#2C333C" Margin="4,0" />
+          <Button Content="Сохранить пресет" Click="OnSavePresetClick" />
+          <Button Content="Импорт XML" Click="OnImportXmlClick" />
+          <Button Content="Экспорт XML" Click="OnExportXmlClick" />
+          <Button Content="На USB" Click="OnExportUsbClick" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button Content="Найти Xbox" Classes="primary" Click="OnDiscoverClick" />
+          <TextBox Name="HostBox" Width="128" Text="192.168.1.138" FontFamily="Consolas" VerticalContentAlignment="Center" />
+          <Button Content="Связь" Click="OnPingClick" />
+          <Border Name="StatusPill" Background="#20252C" BorderBrush="#2C333C" BorderThickness="1" CornerRadius="10" Padding="9,4" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Ellipse Name="StatusDot" Width="8" Height="8" Fill="#687382" />
+              <TextBlock Name="StatusText" Text="не подключено" FontSize="11" Foreground="#98A2AE" />
+            </StackPanel>
+          </Border>
+          <Button Content="Считать" Click="OnPullClick" />
+          <Button Content="Применить + Reload" Classes="primary" Click="OnApplyReloadClick" />
+          <Button Content="Синхр. пресеты" Click="OnSyncPresetsClick" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- BOTTOM STATUS BAR -->
+    <Border DockPanel.Dock="Bottom" Background="#15191D" BorderBrush="#2C333C" BorderThickness="0,1,0,0" Padding="12,5">
+      <DockPanel>
+        <TextBlock Name="FooterStatus" Text="Готово • Режим: прямой протокол Metro360 (TCP/UDP 36088, без XBDM)" FontSize="11" Foreground="#98A2AE" />
+        <TextBlock Name="FooterPreset" Text="" FontSize="11" Foreground="#58D04A" HorizontalAlignment="Right" />
+      </DockPanel>
+    </Border>
+
+    <!-- MAIN 3-COLUMN WORKSPACE -->
+    <Grid ColumnDefinitions="275,*,325">
+      <!-- LEFT SIDEBAR -->
+      <Border Grid.Column="0" Background="#191D22" BorderBrush="#2C333C" BorderThickness="0,0,1,0">
+        <ScrollViewer>
+          <StackPanel>
+            <!-- PRESETS -->
+            <Border BorderBrush="#2C333C" BorderThickness="0,0,0,1" Padding="12">
+              <StackPanel Spacing="8">
+                <DockPanel>
+                  <TextBlock Classes="secTitle" Text="ПРЕСЕТЫ (НАСТРОЙКИ XBOX)" VerticalAlignment="Center" />
+                  <Button Content="+ Новый" Padding="7,3" FontSize="11" HorizontalAlignment="Right" Click="OnNewPresetClick" />
+                </DockPanel>
+                <WrapPanel Name="PresetsPanel" Orientation="Horizontal" />
+              </StackPanel>
+            </Border>
+
+            <!-- CHANNELS -->
+            <Border BorderBrush="#2C333C" BorderThickness="0,0,0,1" Padding="12">
+              <StackPanel Spacing="6">
+                <DockPanel>
+                  <TextBlock Classes="secTitle" Text="ВКЛАДКИ (КАНАЛЫ)" VerticalAlignment="Center" />
+                  <Button Content="+ Вкладка" Padding="7,3" FontSize="11" HorizontalAlignment="Right" Click="OnAddChannelClick" />
+                </DockPanel>
+                <StackPanel Name="ChannelsPanel" Spacing="4" />
+              </StackPanel>
+            </Border>
+
+            <!-- CHANNEL SETTINGS -->
+            <Border Padding="12">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,6">
+                  <TextBlock Classes="secTitle" Text="НАСТРОЙКИ ВКЛАДКИ" VerticalAlignment="Center" />
+                  <Button Content="Удалить" Classes="danger" Padding="7,3" FontSize="11" HorizontalAlignment="Right" Click="OnDeleteChannelClick" />
+                </DockPanel>
+                <TextBlock Classes="fieldLbl" Text="ID вкладки (латиница)" />
+                <TextBox Name="ChIdBox" TextChanged="OnChannelMetaChanged" />
+                <TextBlock Classes="fieldLbl" Text="Название (отображается сверху)" />
+                <TextBox Name="ChDescBox" TextChanged="OnChannelMetaChanged" />
+                <CheckBox Name="ChDefaultCheck" Content="Стартовая вкладка при входе" Margin="0,8,0,8" FontSize="12" IsCheckedChanged="OnChannelDefaultChanged" />
+                <TextBlock Classes="secTitle" Text="ШАБЛОН СЕТКИ (XUR8)" Margin="0,4,0,6" />
+                <WrapPanel Name="TemplatesPanel" Orientation="Horizontal" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- CENTER STAGE -->
+      <Border Grid.Column="1" Background="#101316" Padding="18">
+        <ScrollViewer>
+          <StackPanel Spacing="14" HorizontalAlignment="Stretch">
+            <DockPanel MaxWidth="980" HorizontalAlignment="Center" Width="920">
+              <TextBlock Name="StageTitle" Text="Предпросмотр Xbox 360 (16:9)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock Text="Кликни по плитке • Кликни по пустому слоту, чтобы добавить" FontSize="12" Foreground="#98A2AE" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <!-- 16:9 XBOX 360 SCREEN -->
+            <Border MaxWidth="980" BorderBrush="#2C333C" BorderThickness="2" CornerRadius="4" ClipToBounds="True" HorizontalAlignment="Center">
+              <Viewbox Stretch="Uniform" Width="920">
+                <Canvas Name="XboxCanvas" Width="1280" Height="720">
+                  <Canvas.Background>
+                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                      <GradientStop Color="#3C4045" Offset="0.0" />
+                      <GradientStop Color="#868A90" Offset="0.36" />
+                      <GradientStop Color="#BBBFC4" Offset="0.68" />
+                      <GradientStop Color="#90949A" Offset="1.0" />
+                    </LinearGradientBrush>
+                  </Canvas.Background>
+                  <!-- Populated dynamically in code-behind -->
+                </Canvas>
+              </Viewbox>
+            </Border>
+
+            <!-- LIVE 512x512 CARD PREVIEW -->
+            <Border Background="#191D22" BorderBrush="#2C333C" BorderThickness="1" CornerRadius="4" Padding="12" MaxWidth="980" Width="920" HorizontalAlignment="Center">
+              <Grid ColumnDefinitions="116,*">
+                <Border Grid.Column="0" Width="112" Height="112" Margin="0,0,14,0" CornerRadius="3" BorderBrush="#353D47" BorderThickness="1" ClipToBounds="True" Background="#0D1013">
+                  <Image Name="CardPreviewImg" Stretch="UniformToFill" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Text="Карточка для «Настройки → Макет дашборда» (512×512 JPEG)" FontWeight="Bold" FontSize="13" />
+                  <TextBlock Text="Так пресет будет отображаться прямо на экране Xbox 360 при выборе макета." FontSize="12" Foreground="#98A2AE" />
+                  <Grid ColumnDefinitions="*,*,Auto">
+                    <TextBox Grid.Column="0" Name="MetaTitleBox" Margin="0,0,8,0" Watermark="Название пресета" TextChanged="OnCardMetaChanged" />
+                    <TextBox Grid.Column="1" Name="MetaSubBox" Margin="0,0,8,0" Watermark="Короткое описание" TextChanged="OnCardMetaChanged" />
+                    <Button Grid.Column="2" Content="Обновить превью" Click="OnRefreshCardClick" />
+                  </Grid>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- RIGHT INSPECTOR -->
+      <Border Grid.Column="2" Background="#191D22" BorderBrush="#2C333C" BorderThickness="1,0,0,0" Padding="12">
+        <ScrollViewer>
+          <StackPanel>
+            <DockPanel Margin="0,0,0,8">
+              <TextBlock Classes="secTitle" Text="ИНСПЕКТОР ПЛИТКИ" VerticalAlignment="Center" />
+              <TextBlock Name="SlotBadge" Text="Слот —" FontSize="11" FontWeight="SemiBold" Foreground="#58D04A" HorizontalAlignment="Right" />
+            </DockPanel>
+
+            <TextBlock Name="InspectorEmpty" Text="Выбери плитку на экране слева, чтобы изменить подпись, иконку и действие."
+                       Foreground="#98A2AE" TextWrapping="Wrap" Margin="0,12" IsVisible="False" />
+
+            <StackPanel Name="InspectorForm">
+              <Grid ColumnDefinitions="*,*,*" Margin="0,0,0,8">
+                <Button Grid.Column="0" Content="← Влево" Margin="0,0,4,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnMoveLeftClick" />
+                <Button Grid.Column="1" Content="Вправо →" Margin="2,0,2,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnMoveRightClick" />
+                <Button Grid.Column="2" Content="Удалить" Classes="danger" Margin="4,0,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnDeleteSlotClick" />
+              </Grid>
+
+              <TextBlock Classes="fieldLbl" Text="Быстрый шаблон действия" />
+              <ComboBox Name="ActionCombo" HorizontalAlignment="Stretch" SelectionChanged="OnActionPresetSelected" />
+
+              <TextBlock Classes="fieldLbl" Text="Подпись на плитке (description)" />
+              <TextBox Name="SlotDescBox" TextChanged="OnSlotFieldChanged" />
+
+              <TextBlock Classes="fieldLbl" Text="Внутреннее имя (name)" />
+              <TextBox Name="SlotNameBox" TextChanged="OnSlotFieldChanged" />
+
+              <StackPanel Name="DefPathGroup" IsVisible="False">
+                <TextBlock Classes="fieldLbl" Text="definitionpath (встроенный слот)" />
+                <TextBox Name="SlotDefPathBox" TextChanged="OnSlotFieldChanged" />
+              </StackPanel>
+
+              <StackPanel Name="StandardSlotGroup">
+                <TextBlock Classes="fieldLbl" Text="Команда EpixCmd" />
+                <TextBox Name="SlotCmdBox" TextChanged="OnSlotFieldChanged" />
+
+                <TextBlock Classes="fieldLbl" Text="Параметр (param)" />
+                <TextBox Name="SlotParamBox" TextChanged="OnSlotFieldChanged" />
+
+                <TextBlock Classes="fieldLbl" Text="Параметр 2 (param2)" />
+                <TextBox Name="SlotParam2Box" TextChanged="OnSlotFieldChanged" />
+
+                <TextBlock Classes="fieldLbl" Text="Своя картинка (&lt;shallowimg&gt;, необяз.)" />
+                <TextBox Name="SlotShallowBox" Watermark="epix://metro360_previews/..." TextChanged="OnSlotFieldChanged" />
+
+                <StackPanel Orientation="Horizontal" Spacing="14" Margin="0,10,0,6">
+                  <CheckBox Name="SlotCtrlCheck" Content="Нужен геймпад" FontSize="12" IsCheckedChanged="OnSlotFieldChanged" />
+                  <CheckBox Name="SlotEnabledCheck" Content="Активна" FontSize="12" IsCheckedChanged="OnSlotFieldChanged" />
+                </StackPanel>
+
+                <TextBlock Classes="fieldLbl" Text="Иконка (common://ico_64x_*.png)" />
+                <TextBox Name="IconSearchBox" Watermark="Поиск иконки..." TextChanged="OnIconSearchChanged" Margin="0,0,0,6" />
+                <Border Background="#101316" BorderBrush="#2C333C" BorderThickness="1" CornerRadius="3" Padding="4" Height="230">
+                  <ScrollViewer>
+                    <WrapPanel Name="IconPickerPanel" Orientation="Horizontal" />
+                  </ScrollViewer>
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

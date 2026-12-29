@@ -43,3 +43,7 @@ catalog.json
 # Python cache
 __pycache__/
 *.pyc
+
+# Published desktop binaries & packages
+dist/
+*.nupkg

@@ -1,0 +1,19 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Metro360Studio.App"
+             RequestedThemeVariant="Dark">
+  <Application.Styles>
+    <FluentTheme />
+  </Application.Styles>
+  <Application.Resources>
+    <SolidColorBrush x:Key="BgBrush" Color="#121518" />
+    <SolidColorBrush x:Key="PanelBrush" Color="#191D22" />
+    <SolidColorBrush x:Key="Panel2Brush" Color="#20252C" />
+    <SolidColorBrush x:Key="BorderBrushSubtle" Color="#2C333C" />
+    <SolidColorBrush x:Key="XboxGreen" Color="#107C10" />
+    <SolidColorBrush x:Key="XboxGreenBright" Color="#24A622" />
+    <SolidColorBrush x:Key="XboxGlow" Color="#58D04A" />
+    <SolidColorBrush x:Key="MutedText" Color="#98A2AE" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#B63232" />
+  </Application.Resources>
+</Application>
