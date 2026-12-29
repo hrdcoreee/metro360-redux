@@ -174,6 +174,11 @@ public static class Catalog
         ("Крупный квадрат в центре + 5 плиток", "Square center hero + 5 tiles"),
         ("Фокус на играх: 1 большой + 4 плитки", "Games-first: 1 hero + 4 tiles"),
         ("Макеты", "Layouts"),
+        ("Мои игры+", "My Games+"),
+        ("Приложения+", "My Apps+"),
+        ("Системная библиотека", "Stock Library"),
+        ("игры 2", "games 2"),
+        ("приложения 2", "apps 2"),
     };
 
     public static string TranslateToEnglish(string text)
@@ -317,7 +322,9 @@ public static class Catalog
     public static readonly IReadOnlyList<ActionPresetDef> Actions = new List<ActionPresetDef>
     {
         new("disc", "Диск в приводе (DiscInTray)", true, "slot://DiscInTray", "", "", "", "common://ico_64x_installedgame.png", "Диск в приводе", "DiscInTray", false),
-        new("games", "Мои игры", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "Мои игры", "My Games", false),
+        new("games", "Мои игры (системные)", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "Мои игры", "My Games", false),
+        new("mygames", "Мои игры+ (с обложками)", false, "", "EcNavToLocalEpixManifest", "epix://metro360_mygames.xml", "", "common://ico_64x_games.png", "Мои игры+", "My Games+", false),
+        new("myapps", "Приложения+ (с обложками)", false, "", "EcNavToLocalEpixManifest", "epix://metro360_myapps.xml", "", "common://ico_64x_Apps.png", "Приложения+", "My Apps+", false),
         new("recent", "Недавние (Quickplay)", false, "", "EcNavToURI", "contentlibrary:_SlotCount=10;SortOrder=2;_Launch=true;_Quickplay", "", "common://ico_64x_clock.png", "Недавние", "Recent", false),
         new("apps", "Мои приложения", false, "", "EcNavToURI", "applibrary:_LibraryType=apps;", "", "common://ico_64x_Apps.png", "Приложения", "Apps", false),
         new("store", "Магазин Metro360", false, "", "EcNavToLocalEpixManifest", "epix://metro360_store.xml", "", "common://ico_64x_Marketplace.png", "Магазин", "Store", false),

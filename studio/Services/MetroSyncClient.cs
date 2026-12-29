@@ -283,4 +283,81 @@ public sealed class MetroSyncClient
         }
         progress?.Report(Loc.T($"Синхронизировано пресетов: {presets.Count}", $"Synced presets: {presets.Count}"));
     }
+
+    public async Task<List<ScannedMediaEntry>> ScanMediaAsync(string host)
+    {
+        using var tcp = await ConnectAsync(host);
+        using var ns = tcp.GetStream();
+        var cmd = Encoding.ASCII.GetBytes("SCAN_MEDIA\n");
+        await ns.WriteAsync(cmd, 0, cmd.Length);
+        var hdr = await ReadLineAsync(ns);
+        if (!hdr.StartsWith("OK ", StringComparison.Ordinal))
+            throw new InvalidOperationException($"SCAN_MEDIA: {hdr}");
+        int count = int.Parse(hdr[3..].Trim());
+        var list = new List<ScannedMediaEntry>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var line = await ReadLineAsync(ns);
+            var parts = line.Split('|', 4);
+            if (parts.Length == 4)
+            {
+                list.Add(new ScannedMediaEntry(parts[0].Trim(), parts[1].Trim(), parts[2].Trim(), parts[3].Trim()));
+            }
+        }
+        return list;
+    }
+
+    public async Task<string> GetLibraryJsonAsync(string host)
+    {
+        using var tcp = await ConnectAsync(host);
+        using var ns = tcp.GetStream();
+        var cmd = Encoding.ASCII.GetBytes("GET_LIBRARY\n");
+        await ns.WriteAsync(cmd, 0, cmd.Length);
+        var hdr = await ReadLineAsync(ns);
+        if (!hdr.StartsWith("OK ", StringComparison.Ordinal))
+            throw new InvalidOperationException($"GET_LIBRARY: {hdr}");
+        int len = int.Parse(hdr[3..].Trim());
+        var body = await ReadExactAsync(ns, len);
+        return Encoding.UTF8.GetString(body);
+    }
+
+    public async Task SyncLibraryAsync(string host, PresetStore store, LibraryCollection lib, IProgress<string>? progress = null)
+    {
+        store.SaveLibrary(lib);
+
+        var libBytes = await File.ReadAllBytesAsync(store.LibraryJsonPath);
+        progress?.Report(Loc.T("Отправка library.json...", "Uploading library.json..."));
+        await PutBinaryAsync(host, $"PUT_LIBRARY {libBytes.Length}", libBytes);
+
+        var gRu = await File.ReadAllBytesAsync(store.MyGamesXmlPath);
+        var gEn = await File.ReadAllBytesAsync(store.MyGamesEnXmlPath);
+        await PutBinaryAsync(host, $"PUT_GAMES {gRu.Length}", gRu);
+        await PutBinaryAsync(host, $"PUT_GAMES_EN {gEn.Length}", gEn);
+
+        var aRu = await File.ReadAllBytesAsync(store.MyAppsXmlPath);
+        var aEn = await File.ReadAllBytesAsync(store.MyAppsEnXmlPath);
+        await PutBinaryAsync(host, $"PUT_APPS {aRu.Length}", aRu);
+        await PutBinaryAsync(host, $"PUT_APPS_EN {aEn.Length}", aEn);
+
+        var allCovers = lib.Games.Concat(lib.Apps)
+            .Select(x => x.CoverFile)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        int idx = 0;
+        foreach (var cov in allCovers)
+        {
+            idx++;
+            var path = Path.Combine(store.CoversDir, cov);
+            if (!File.Exists(path)) continue;
+            progress?.Report(Loc.T($"Обложка {idx}/{allCovers.Count}: {cov}", $"Cover {idx}/{allCovers.Count}: {cov}"));
+            var cbytes = await File.ReadAllBytesAsync(path);
+            await PutBinaryAsync(host, $"PUT_COVER {cov} {cbytes.Length}", cbytes);
+        }
+
+        progress?.Report(Loc.T(
+            $"Синхронизировано: игр {lib.Games.Count}, приложений {lib.Apps.Count}, обложек {allCovers.Count}",
+            $"Synced: {lib.Games.Count} games, {lib.Apps.Count} apps, {allCovers.Count} covers"));
+    }
 }

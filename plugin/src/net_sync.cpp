@@ -7,6 +7,7 @@
 #include "net_sync.h"
 #include "kernel_ext.h"
 #include "accent.h"
+#include "library_scan.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +49,12 @@ const char* kLayoutsPath      = "metro360:\\layouts.xml";
 const char* kLayoutsEnPath    = "metro360:\\layouts_en.xml";
 const char* kLayoutsDir       = "metro360:\\layouts";
 const char* kPreviewsDir      = "metro360:\\previews";
+const char* kCoversDir        = "metro360:\\covers";
+const char* kLibraryPath      = "metro360:\\library.json";
+const char* kMyGamesPath      = "metro360:\\mygames.xml";
+const char* kMyGamesEnPath    = "metro360:\\mygames_en.xml";
+const char* kMyAppsPath       = "metro360:\\myapps.xml";
+const char* kMyAppsEnPath     = "metro360:\\myapps_en.xml";
 const char* kActiveLayoutPath = "metro360:\\active_layout.txt";
 
 static volatile LONG*    g_running = NULL;
@@ -258,7 +265,7 @@ static void SendFileResponse(SOCKET s, const char* path) {
     CloseHandle(h);
 }
 
-static bool ReceiveAndWriteFile(SOCKET s, const char* target_path, DWORD size, bool expect_xml, bool expect_jpeg) {
+static bool ReceiveAndWriteFile(SOCKET s, const char* target_path, DWORD size, bool expect_xml, bool expect_jpeg, bool expect_json = false) {
     const DWORD max_sz = expect_jpeg ? static_cast<DWORD>(kMaxPreviewBytes) : static_cast<DWORD>(kMaxXmlBytes);
     if (size == 0 || size > max_sz) {
         SendLine(s, "ERR BAD_SIZE\n");
@@ -280,6 +287,15 @@ static bool ReceiveAndWriteFile(SOCKET s, const char* target_path, DWORD size, b
         free(data);
         SendLine(s, "ERR INVALID_XML\n");
         return false;
+    }
+    if (expect_json) {
+        const char* p = data;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+        if (*p != '{' && *p != '[') {
+            free(data);
+            SendLine(s, "ERR INVALID_JSON\n");
+            return false;
+        }
     }
     if (expect_jpeg) {
         const unsigned char* u = reinterpret_cast<const unsigned char*>(data);
@@ -507,6 +523,97 @@ static void HandleClient(SOCKET client) {
                 } else {
                     SyncLog("PUT_ACCENT %s", hex);
                 }
+            }
+        } else if (_stricmp(line, "SCAN_MEDIA") == 0) {
+            if (g_mount) g_mount("hdd1:", "\\Device\\Harddisk0\\Partition1");
+            const int kCap = 96;
+            metro360::ScannedMedia* items = static_cast<metro360::ScannedMedia*>(
+                malloc(sizeof(metro360::ScannedMedia) * kCap));
+            if (!items) {
+                SendLine(client, "ERR OOM\n");
+            } else {
+                int cnt = metro360::ScanMediaItems(items, kCap);
+                char hdr[48];
+                _snprintf(hdr, sizeof(hdr) - 1, "OK %d\n", cnt);
+                hdr[sizeof(hdr) - 1] = '\0';
+                if (SendLine(client, hdr)) {
+                    for (int i = 0; i < cnt; ++i) {
+                        char ln[400];
+                        _snprintf(ln, sizeof(ln) - 1, "%s|%s|%s|%s\n",
+                                  items[i].kind, items[i].title_id, items[i].title, items[i].launch);
+                        ln[sizeof(ln) - 1] = '\0';
+                        if (!SendLine(client, ln)) break;
+                    }
+                }
+                SyncLog("SCAN_MEDIA returned %d items", cnt);
+                free(items);
+            }
+        } else if (_stricmp(line, "GET_LIBRARY") == 0) {
+            SendFileResponse(client, kLibraryPath);
+        } else if (_strnicmp(line, "PUT_LIBRARY ", 12) == 0) {
+            DWORD sz = static_cast<DWORD>(strtoul(line + 12, NULL, 10));
+            if (ReceiveAndWriteFile(client, kLibraryPath, sz, false, false, true)) {
+                SyncLog("PUT_LIBRARY ok (%lu B)", static_cast<unsigned long>(sz));
+            }
+        } else if (_stricmp(line, "GET_GAMES") == 0) {
+            SendFileResponse(client, kMyGamesPath);
+        } else if (_strnicmp(line, "PUT_GAMES ", 10) == 0) {
+            DWORD sz = static_cast<DWORD>(strtoul(line + 10, NULL, 10));
+            if (ReceiveAndWriteFile(client, kMyGamesPath, sz, true, false)) {
+                SyncLog("PUT_GAMES ok (%lu B)", static_cast<unsigned long>(sz));
+            }
+        } else if (_strnicmp(line, "PUT_GAMES_EN ", 13) == 0) {
+            DWORD sz = static_cast<DWORD>(strtoul(line + 13, NULL, 10));
+            if (ReceiveAndWriteFile(client, kMyGamesEnPath, sz, true, false)) {
+                SyncLog("PUT_GAMES_EN ok (%lu B)", static_cast<unsigned long>(sz));
+            }
+        } else if (_stricmp(line, "GET_APPS") == 0) {
+            SendFileResponse(client, kMyAppsPath);
+        } else if (_strnicmp(line, "PUT_APPS ", 9) == 0) {
+            DWORD sz = static_cast<DWORD>(strtoul(line + 9, NULL, 10));
+            if (ReceiveAndWriteFile(client, kMyAppsPath, sz, true, false)) {
+                SyncLog("PUT_APPS ok (%lu B)", static_cast<unsigned long>(sz));
+            }
+        } else if (_strnicmp(line, "PUT_APPS_EN ", 12) == 0) {
+            DWORD sz = static_cast<DWORD>(strtoul(line + 12, NULL, 10));
+            if (ReceiveAndWriteFile(client, kMyAppsEnPath, sz, true, false)) {
+                SyncLog("PUT_APPS_EN ok (%lu B)", static_cast<unsigned long>(sz));
+            }
+        } else if (_strnicmp(line, "GET_COVER ", 10) == 0) {
+            const char* name = line + 10;
+            if (!IsSafeFileName(name, ".jpg")) {
+                SendLine(client, "ERR BAD_NAME\n");
+            } else {
+                char path[160];
+                _snprintf(path, sizeof(path) - 1, "%s\\%s", kCoversDir, name);
+                path[sizeof(path) - 1] = '\0';
+                SendFileResponse(client, path);
+            }
+        } else if (_strnicmp(line, "PUT_COVER ", 10) == 0) {
+            char name[80];
+            unsigned long sz = 0;
+            if (sscanf(line + 10, "%79s %lu", name, &sz) != 2 || !IsSafeFileName(name, ".jpg")) {
+                SendLine(client, "ERR BAD_ARGS\n");
+            } else {
+                CreateDirectoryA(kCoversDir, NULL);
+                char path[160];
+                _snprintf(path, sizeof(path) - 1, "%s\\%s", kCoversDir, name);
+                path[sizeof(path) - 1] = '\0';
+                if (ReceiveAndWriteFile(client, path, static_cast<DWORD>(sz), false, true)) {
+                    SyncLog("PUT_COVER %s (%lu B)", name, sz);
+                }
+            }
+        } else if (_strnicmp(line, "DEL_COVER ", 10) == 0) {
+            const char* name = line + 10;
+            if (!IsSafeFileName(name, ".jpg")) {
+                SendLine(client, "ERR BAD_NAME\n");
+            } else {
+                char path[160];
+                _snprintf(path, sizeof(path) - 1, "%s\\%s", kCoversDir, name);
+                path[sizeof(path) - 1] = '\0';
+                DeleteFileA(path);
+                SendLine(client, "OK\n");
+                SyncLog("DEL_COVER %s", name);
             }
         } else {
             SendLine(client, "ERR UNKNOWN_CMD\n");

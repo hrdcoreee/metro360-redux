@@ -100,6 +100,7 @@ const ULONG kPatLaunchLocGate  = 0x60000000u;  // nop
 
 const char* kPluginDeviceDir   = "\\Device\\Harddisk0\\Partition1\\Plugins\\metro360";
 const char* kHddRootDevice     = "\\Device\\Harddisk0\\Partition1";
+const char* kUsb0RootDevice    = "\\Device\\Mass0";
 const char* kLogPath           = "metro360:\\metro360.log";
 const char* kCustomHomePath    = "metro360:\\dashhome.xml";
 const char* kActiveLayoutPath  = "metro360:\\active_layout.txt";
@@ -304,6 +305,14 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
                 } else if (metro360::TranslateManifestXml("metro360:\\store.xml", "metro360:\\store_loc.xml", false)) {
                     rest = L"store_loc.xml";
                 }
+            } else if (!is_ru && EqualsInsensitiveW(rest, L"mygames.xml")) {
+                if (GetFileAttributesA("metro360:\\mygames_en.xml") != static_cast<DWORD>(-1)) {
+                    rest = L"mygames_en.xml";
+                }
+            } else if (!is_ru && EqualsInsensitiveW(rest, L"myapps.xml")) {
+                if (GetFileAttributesA("metro360:\\myapps_en.xml") != static_cast<DWORD>(-1)) {
+                    rest = L"myapps_en.xml";
+                }
             } else if (!is_ru && StartsWithInsensitiveW(rest, L"previews/") && rlen > 13) {
                 char narrow_rest[200];
                 NarrowW(rest + 9, narrow_rest, sizeof(narrow_rest));
@@ -485,7 +494,33 @@ static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DW
             XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
             return 0;
         }
+        if (_strnicmp(param1, "@stfs:", 6) == 0) {
+            const char* raw_path = param1 + 6;
+            char nt_path[280];
+            if (_strnicmp(raw_path, "hdd1:\\", 6) == 0) {
+                _snprintf(nt_path, sizeof(nt_path) - 1, "%s\\%s", kHddRootDevice, raw_path + 6);
+            } else if (_strnicmp(raw_path, "hdd:\\", 5) == 0) {
+                _snprintf(nt_path, sizeof(nt_path) - 1, "%s\\%s", kHddRootDevice, raw_path + 5);
+            } else if (_strnicmp(raw_path, "usb0:\\", 6) == 0) {
+                _snprintf(nt_path, sizeof(nt_path) - 1, "%s\\%s", kUsb0RootDevice, raw_path + 6);
+            } else {
+                _snprintf(nt_path, sizeof(nt_path) - 1, "%s", raw_path);
+            }
+            nt_path[sizeof(nt_path) - 1] = '\0';
+
+            typedef DWORD (*XamLaunchFromFileFn)(const char* pkg_path, const char* xex_name, DWORD flags);
+            XamLaunchFromFileFn launch_fn = reinterpret_cast<XamLaunchFromFileFn>(ResolveXamProc(0x257));
+            if (!launch_fn) {
+                PluginLog("STFS launch failed: ResolveXamProc(0x257) returned NULL");
+                return 0;
+            }
+            PluginLog("Launching STFS package: '%s'", nt_path);
+            DWORD rc = launch_fn(nt_path, "default.xex", 0);
+            PluginLog("XamContentLaunchImageFromFileInternal -> 0x%08lX", static_cast<unsigned long>(rc));
+            return 0;
+        }
         LinkMount("hdd1:", kHddRootDevice);
+        LinkMount("usb0:", kUsb0RootDevice);
         PluginLog("Launching XEX: '%s'", param1);
         XLaunchNewImage(param1, 0);
         return 0;

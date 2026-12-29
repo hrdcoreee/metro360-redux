@@ -8,9 +8,10 @@ enum {
     kMaxSlots        = 12,
     kMaxTemplates    = 6,
     kMaxIcons        = 68,
-    kMaxActions      = 22,
+    kMaxActions      = 24,
     kMaxPresets      = 28,
     kMaxXexEntries   = 64,
+    kMaxLibraryItems = 64,
 };
 
 struct SlotRect {
@@ -94,6 +95,16 @@ struct XexEntry {
     char path[160];
 };
 
+struct LibraryEntry {
+    char id[48];
+    char kind[8];      // "game" or "app"
+    char title[96];
+    char launch[220];
+    char title_id[12];
+    char cover[64];
+    char icon[96];
+};
+
 struct AccentPreset {
     const char* hex;
     ULONG       rgb;
@@ -147,3 +158,9 @@ int  ScanHddXexFiles(XexEntry* out_list, int max_count);
 
 bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path, ULONG accent_rgb);
 void SanitizeId(const char* in, char* out, size_t out_cap);
+
+int  LoadLibraryJson(LibraryEntry* out_items, int max_count);
+bool SaveLibraryJson(const LibraryEntry* items, int count);
+bool RebuildLibraryManifests(const LibraryEntry* items, int count);
+int  ScanConsoleMedia(LibraryEntry* out_items, int count, int max_count);
+bool DownloadXboxCoverHttp(const char* title_id, const char* out_jpg_path);

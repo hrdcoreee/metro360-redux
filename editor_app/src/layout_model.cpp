@@ -151,7 +151,9 @@ const IconDef kIcons[kMaxIcons] = {
 
 const ActionPreset kActions[kMaxActions] = {
     {"disc",     "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", true, "slot://DiscInTray", "", "", "", "common://ico_64x_installedgame.png", "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", "DiscInTray", false},
-    {"games",    "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", "My Games", false},
+    {"games",    "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B (\xD1\x81\xD0\xB8\xD1\x81\xD1\x82.)", "My Games (Stock)", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", "My Games", false},
+    {"mygames",  "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B+ (\xD0\xBE\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB8)", "My Games+ (Covers)", false, "", "EcNavToLocalEpixManifest", "epix://metro360_mygames.xml", "", "common://ico_64x_games.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B+", "My Games+", "MyGamesPlus", false},
+    {"myapps",   "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F+ (\xD0\xBE\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB8)", "My Apps+ (Covers)", false, "", "EcNavToLocalEpixManifest", "epix://metro360_myapps.xml", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F+", "My Apps+", "MyAppsPlus", false},
     {"recent",   "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", false, "", "EcNavToURI", "contentlibrary:_SlotCount=10;SortOrder=2;_Launch=true;_Quickplay", "", "common://ico_64x_clock.png", "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", "Recent", false},
     {"apps",     "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", false, "", "EcNavToURI", "applibrary:_LibraryType=apps;", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", "Apps", false},
     {"store",    "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD Metro360", "Metro360 Store", false, "", "EcNavToLocalEpixManifest", "epix://metro360_store.xml", "", "common://ico_64x_Marketplace.png", "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD", "Store", "Store", false},
@@ -1133,4 +1135,554 @@ void ComputeAccentPalette(ULONG base_rgb, AccentPalette* out) {
     out->peek_bot    = PackArgb(115, (r * 92) / 100, (g * 92) / 100, (b * 92) / 100);
     out->card_bg_top = PackArgb(255, 28 + (r * 16) / 255, 30 + (g * 16) / 255, 34 + (b * 16) / 255);
     out->card_bg_bot = PackArgb(255, 18 + (r * 10) / 255, 20 + (g * 10) / 255, 23 + (b * 10) / 255);
+}
+
+// =========================================================================
+// Games & Apps Library JSON, Multi-Page Manifests, Scanner & HTTP Boxart
+// =========================================================================
+
+namespace {
+
+static void JsonEscape(const char* in, char* out, size_t cap) {
+    size_t j = 0;
+    for (const char* p = in ? in : ""; *p && j + 2 < cap; ++p) {
+        if (*p == '"' || *p == '\\') {
+            out[j++] = '\\';
+            out[j++] = *p;
+        } else if (static_cast<unsigned char>(*p) >= 0x20) {
+            out[j++] = *p;
+        }
+    }
+    out[j] = '\0';
+}
+
+static bool JsonReadField(const char* obj_start, const char* obj_end, const char* key, char* out, size_t cap) {
+    if (!out || cap == 0) return false;
+    out[0] = '\0';
+    char pat[48];
+    _snprintf(pat, sizeof(pat) - 1, "\"%s\"", key);
+    pat[sizeof(pat) - 1] = '\0';
+    const char* p = strstr(obj_start, pat);
+    if (!p || p >= obj_end) return false;
+    p = strchr(p + strlen(pat), ':');
+    if (!p || p >= obj_end) return false;
+    ++p;
+    while (p < obj_end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
+    if (p >= obj_end || *p != '"') return false;
+    ++p;
+    size_t j = 0;
+    while (p < obj_end && *p != '"' && j + 1 < cap) {
+        if (*p == '\\' && (p + 1) < obj_end) {
+            ++p;
+            out[j++] = *p++;
+        } else {
+            out[j++] = *p++;
+        }
+    }
+    out[j] = '\0';
+    return j > 0;
+}
+
+static void ParseLibArray(const char* json, const char* key, const char* kind, LibraryEntry* out_items, int* io_cnt, int max_count) {
+    char pat[32];
+    _snprintf(pat, sizeof(pat) - 1, "\"%s\"", key);
+    pat[sizeof(pat) - 1] = '\0';
+    const char* p = strstr(json, pat);
+    if (!p) return;
+    p = strchr(p, '[');
+    if (!p) return;
+    ++p;
+    while (*io_cnt < max_count) {
+        const char* os = strchr(p, '{');
+        const char* arr_end = strchr(p, ']');
+        if (!os || (arr_end && arr_end < os)) break;
+        const char* oe = strchr(os, '}');
+        if (!oe) break;
+        LibraryEntry& e = out_items[(*io_cnt)++];
+        ZeroMemory(&e, sizeof(e));
+        CopyStr(e.kind, sizeof(e.kind), kind);
+        JsonReadField(os, oe, "id", e.id, sizeof(e.id));
+        JsonReadField(os, oe, "title", e.title, sizeof(e.title));
+        JsonReadField(os, oe, "launchPath", e.launch, sizeof(e.launch));
+        JsonReadField(os, oe, "titleId", e.title_id, sizeof(e.title_id));
+        JsonReadField(os, oe, "coverFile", e.cover, sizeof(e.cover));
+        JsonReadField(os, oe, "iconPath", e.icon, sizeof(e.icon));
+        if (!e.icon[0]) CopyStr(e.icon, sizeof(e.icon), strcmp(kind, "app") == 0 ? "common://ico_64x_Apps.png" : "common://ico_64x_controller.png");
+        if (!e.id[0]) SanitizeId(e.title, e.id, sizeof(e.id));
+        p = oe + 1;
+    }
+}
+
+static bool IsEightHexEd(const char* s) {
+    if (!s || strlen(s) != 8) return false;
+    for (int i = 0; i < 8; ++i) {
+        if (HexValEd(s[i]) < 0) return false;
+    }
+    return true;
+}
+
+static bool ReadXexTidEd(const char* path, char out_tid[9]) {
+    out_tid[0] = '\0';
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    BYTE hdr[4096];
+    DWORD got = 0;
+    BOOL ok = ReadFile(h, hdr, sizeof(hdr), &got, NULL);
+    if (!ok || got < 0x20 || memcmp(hdr, "XEX2", 4) != 0) {
+        CloseHandle(h);
+        return false;
+    }
+    const DWORD opt_cnt = *reinterpret_cast<const DWORD*>(hdr + 0x14);
+    bool found = false;
+    for (DWORD i = 0; i < opt_cnt && i < 256; ++i) {
+        const DWORD off = 0x18u + i * 8u;
+        if (off + 8u > got) break;
+        const DWORD key = *reinterpret_cast<const DWORD*>(hdr + off);
+        const DWORD val = *reinterpret_cast<const DWORD*>(hdr + off + 4u);
+        if (key == 0x00040006u) {
+            DWORD tid = 0;
+            if (val + 0x10u <= got) {
+                tid = *reinterpret_cast<const DWORD*>(hdr + val + 0x0Cu);
+                found = (tid != 0);
+            } else if (SetFilePointer(h, static_cast<LONG>(val + 0x0Cu), NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER) {
+                DWORD g2 = 0;
+                if (ReadFile(h, &tid, 4, &g2, NULL) && g2 == 4 && tid != 0) found = true;
+            }
+            if (found) {
+                _snprintf(out_tid, 9, "%08lX", static_cast<unsigned long>(tid));
+                out_tid[8] = '\0';
+            }
+            break;
+        }
+    }
+    CloseHandle(h);
+    return found;
+}
+
+static bool ReadStfsEd(const char* path, char out_tid[9], DWORD* out_type, char out_name[96]) {
+    out_tid[0] = '\0'; out_name[0] = '\0'; *out_type = 0;
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    BYTE buf[0x600];
+    DWORD got = 0;
+    BOOL ok = ReadFile(h, buf, sizeof(buf), &got, NULL);
+    CloseHandle(h);
+    if (!ok || got < 0x520u) return false;
+    if (memcmp(buf, "CON ", 4) != 0 && memcmp(buf, "LIVE", 4) != 0 && memcmp(buf, "PIRS", 4) != 0) return false;
+    *out_type = *reinterpret_cast<const DWORD*>(buf + 0x344);
+    DWORD tid = *reinterpret_cast<const DWORD*>(buf + 0x360);
+    if (tid != 0) {
+        _snprintf(out_tid, 9, "%08lX", static_cast<unsigned long>(tid));
+        out_tid[8] = '\0';
+    }
+    WCHAR wname[65];
+    ZeroMemory(wname, sizeof(wname));
+    memcpy(wname, buf + 0x411, 64 * sizeof(WCHAR));
+    WideCharToMultiByte(CP_UTF8, 0, wname, -1, out_name, 95, NULL, NULL);
+    out_name[95] = '\0';
+    TrimInPlace(out_name);
+    return true;
+}
+
+static bool HasLibLaunch(const LibraryEntry* items, int cnt, const char* launch) {
+    for (int i = 0; i < cnt; ++i) {
+        if (_stricmp(items[i].launch, launch) == 0) return true;
+    }
+    return false;
+}
+
+static void EnsureUniqueId(const LibraryEntry* items, int cnt, const char* raw, char out_id[48]) {
+    char base[40];
+    SanitizeId(raw, base, sizeof(base));
+    CopyStr(out_id, 48, base);
+    int n = 2;
+    for (;;) {
+        bool dup = false;
+        for (int i = 0; i < cnt; ++i) {
+            if (_stricmp(items[i].id, out_id) == 0) { dup = true; break; }
+        }
+        if (!dup) break;
+        _snprintf(out_id, 47, "%s_%d", base, n++);
+        out_id[47] = '\0';
+    }
+}
+
+static void ScanLibXexRec(const char* dir, const char* kind, int depth, LibraryEntry* out_items, int* io_cnt, int max_count) {
+    if (depth > 2 || *io_cnt >= max_count) return;
+    char pat[260];
+    _snprintf(pat, sizeof(pat) - 1, "%s\\*", dir);
+    pat[sizeof(pat) - 1] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+
+    bool has_def = false;
+    char def_path[260];
+    def_path[0] = '\0';
+    struct Sub { char name[128]; bool is_dir; };
+    Sub subs[32];
+    int scnt = 0;
+    do {
+        if (fd.cFileName[0] == '.' && (fd.cFileName[1] == '\0' || (fd.cFileName[1] == '.' && fd.cFileName[2] == '\0'))) continue;
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            if (scnt < 32) { CopyStr(subs[scnt].name, 128, fd.cFileName); subs[scnt].is_dir = true; scnt++; }
+        } else if (_stricmp(fd.cFileName, "default.xex") == 0) {
+            has_def = true;
+            _snprintf(def_path, sizeof(def_path) - 1, "%s\\%s", dir, fd.cFileName);
+            def_path[sizeof(def_path) - 1] = '\0';
+        } else {
+            size_t len = strlen(fd.cFileName);
+            if (len > 4 && _stricmp(fd.cFileName + len - 4, ".xex") == 0 && _stricmp(fd.cFileName, "metro360-redux.xex") != 0 && scnt < 32) {
+                CopyStr(subs[scnt].name, 128, fd.cFileName);
+                subs[scnt].is_dir = false;
+                scnt++;
+            }
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+
+    if (has_def && depth >= 1 && *io_cnt < max_count) {
+        if (!HasLibLaunch(out_items, *io_cnt, def_path)) {
+            LibraryEntry& e = out_items[*io_cnt];
+            ZeroMemory(&e, sizeof(e));
+            const char* slash = strrchr(dir, '\\');
+            CopyStr(e.kind, sizeof(e.kind), kind);
+            CopyStr(e.title, sizeof(e.title), slash ? slash + 1 : dir);
+            CopyStr(e.launch, sizeof(e.launch), def_path);
+            CopyStr(e.icon, sizeof(e.icon), strcmp(kind, "app") == 0 ? "common://ico_64x_Apps.png" : "common://ico_64x_controller.png");
+            ReadXexTidEd(def_path, e.title_id);
+            EnsureUniqueId(out_items, *io_cnt, e.title, e.id);
+            (*io_cnt)++;
+        }
+        return;
+    }
+
+    for (int i = 0; i < scnt && *io_cnt < max_count; ++i) {
+        char full[260];
+        _snprintf(full, sizeof(full) - 1, "%s\\%s", dir, subs[i].name);
+        full[sizeof(full) - 1] = '\0';
+        if (subs[i].is_dir) {
+            if (_stricmp(subs[i].name, "metro360") != 0) ScanLibXexRec(full, kind, depth + 1, out_items, io_cnt, max_count);
+        } else if (!HasLibLaunch(out_items, *io_cnt, full)) {
+            LibraryEntry& e = out_items[*io_cnt];
+            ZeroMemory(&e, sizeof(e));
+            char stem[96];
+            CopyStr(stem, sizeof(stem), subs[i].name);
+            char* dot = strrchr(stem, '.');
+            if (dot) *dot = '\0';
+            CopyStr(e.kind, sizeof(e.kind), kind);
+            CopyStr(e.title, sizeof(e.title), stem);
+            CopyStr(e.launch, sizeof(e.launch), full);
+            CopyStr(e.icon, sizeof(e.icon), strcmp(kind, "app") == 0 ? "common://ico_64x_Apps.png" : "common://ico_64x_controller.png");
+            ReadXexTidEd(full, e.title_id);
+            EnsureUniqueId(out_items, *io_cnt, stem, e.id);
+            (*io_cnt)++;
+        }
+    }
+}
+
+extern "C" {
+    int    WINAPI NetDll_XNetStartup(DWORD xnc, XNetStartupParams* xnsp);
+    int    WINAPI NetDll_WSAStartup(DWORD xnc, WORD wVersionRequested, LPWSADATA lpWSAData);
+    int    WINAPI NetDll_XNetDnsLookup(DWORD xnc, const char* pszHost, WSAEVENT hEvent, XNDNS** ppXNDns);
+    int    WINAPI NetDll_XNetDnsRelease(DWORD xnc, XNDNS* pxndns);
+    SOCKET WINAPI NetDll_socket(DWORD xnc, int af, int type, int protocol);
+    int    WINAPI NetDll_setsockopt(DWORD xnc, SOCKET s, int level, int optname, const char* optval, int optlen);
+    int    WINAPI NetDll_connect(DWORD xnc, SOCKET s, const struct sockaddr* name, int namelen);
+    int    WINAPI NetDll_send(DWORD xnc, SOCKET s, const char* buf, int len, int flags);
+    int    WINAPI NetDll_recv(DWORD xnc, SOCKET s, char* buf, int len, int flags);
+    int    WINAPI NetDll_closesocket(DWORD xnc, SOCKET s);
+}
+
+static bool g_ed_net_inited = false;
+
+static bool EnsureEditorNet() {
+    if (g_ed_net_inited) return true;
+    XNetStartupParams xnsp;
+    ZeroMemory(&xnsp, sizeof(xnsp));
+    xnsp.cfgSizeOfStruct = sizeof(xnsp);
+    xnsp.cfgFlags = XNET_STARTUP_BYPASS_SECURITY;
+    if (NetDll_XNetStartup(2, &xnsp) != 0) return false;
+    WSADATA wsa;
+    if (NetDll_WSAStartup(2, MAKEWORD(2, 2), &wsa) != 0) return false;
+    g_ed_net_inited = true;
+    return true;
+}
+
+}  // namespace
+
+int LoadLibraryJson(LibraryEntry* out_items, int max_count) {
+    if (!out_items || max_count <= 0) return 0;
+    char* buf = NULL;
+    DWORD sz = 0;
+    if (!LoadFileToBuffer("metro360:\\library.json", &buf, &sz) || !buf) {
+        if (buf) free(buf);
+        return 0;
+    }
+    int cnt = 0;
+    ParseLibArray(buf, "games", "game", out_items, &cnt, max_count);
+    ParseLibArray(buf, "apps",  "app",  out_items, &cnt, max_count);
+    free(buf);
+    return cnt;
+}
+
+bool SaveLibraryJson(const LibraryEntry* items, int count) {
+    char* buf = static_cast<char*>(malloc(65536));
+    if (!buf) return false;
+    size_t pos = 0;
+    pos += _snprintf(buf + pos, 65535 - pos, "{\n");
+
+    const char* sections[2] = { "games", "apps" };
+    const char* kinds[2]    = { "game",  "app" };
+    for (int s = 0; s < 2; ++s) {
+        pos += _snprintf(buf + pos, 65535 - pos, "  \"%s\": [\n", sections[s]);
+        bool first = true;
+        for (int i = 0; i < count && pos < 64500; ++i) {
+            if (_stricmp(items[i].kind, kinds[s]) != 0) continue;
+            char jid[96], jt[192], jl[320], jtid[32], jc[128], ji[192];
+            JsonEscape(items[i].id, jid, sizeof(jid));
+            JsonEscape(items[i].title, jt, sizeof(jt));
+            JsonEscape(items[i].launch, jl, sizeof(jl));
+            JsonEscape(items[i].title_id, jtid, sizeof(jtid));
+            JsonEscape(items[i].cover, jc, sizeof(jc));
+            JsonEscape(items[i].icon, ji, sizeof(ji));
+            pos += _snprintf(buf + pos, 65535 - pos,
+                             "%s    {\"id\":\"%s\",\"kind\":\"%s\",\"title\":\"%s\",\"launchPath\":\"%s\",\"titleId\":\"%s\",\"coverFile\":\"%s\",\"iconPath\":\"%s\"}",
+                             first ? "" : ",\n", jid, kinds[s], jt, jl, jtid, jc, ji);
+            first = false;
+        }
+        pos += _snprintf(buf + pos, 65535 - pos, "\n  ]%s\n", s == 0 ? "," : "");
+    }
+    pos += _snprintf(buf + pos, 65535 - pos, "}\n");
+    bool ok = WriteFileAtomic("metro360:\\library.json", buf, static_cast<DWORD>(pos));
+    free(buf);
+    return ok;
+}
+
+static bool WriteOneHubManifest(const char* kind, const LibraryEntry* items, int count, bool is_ru, const char* out_path) {
+    const bool is_games = (_stricmp(kind, "game") == 0);
+    DashManifest m;
+    ZeroMemory(&m, sizeof(m));
+    CopyStr(m.id, sizeof(m.id), is_games ? "metro360mygames" : "metro360myapps");
+    CopyStr(m.default_channel_id, sizeof(m.default_channel_id), "PAGE1");
+
+    int idxs[kMaxLibraryItems];
+    int icnt = 0;
+    for (int i = 0; i < count && icnt < kMaxLibraryItems; ++i) {
+        if (_stricmp(items[i].kind, kind) == 0) idxs[icnt++] = i;
+    }
+
+    int cur = 0;
+    int page = 1;
+    do {
+        if (m.channel_count >= kMaxChannels) break;
+        DashChannel& ch = m.channels[m.channel_count++];
+        ZeroMemory(&ch, sizeof(ch));
+        _snprintf(ch.id, sizeof(ch.id) - 1, "PAGE%d", page);
+        ch.id[sizeof(ch.id) - 1] = '\0';
+        if (is_games) {
+            if (page == 1) CopyStr(ch.description, sizeof(ch.description), is_ru ? "\xD0\xBC\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B" : "my games");
+            else _snprintf(ch.description, sizeof(ch.description) - 1, is_ru ? "\xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B %d" : "games %d", page);
+            CopyStr(ch.vui_context, sizeof(ch.vui_context), "game");
+        } else {
+            if (page == 1) CopyStr(ch.description, sizeof(ch.description), is_ru ? "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F" : "apps");
+            else _snprintf(ch.description, sizeof(ch.description) - 1, is_ru ? "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F %d" : "apps %d", page);
+        }
+        CopyStr(ch.template_uri, sizeof(ch.template_uri), "epix://template6hd.xur");
+
+        if (page == 1) {
+            DashSlot& bk = ch.slots[ch.slot_count++];
+            CopyStr(bk.name, sizeof(bk.name), "Back");
+            CopyStr(bk.description, sizeof(bk.description), is_ru ? "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4" : "Back");
+            CopyStr(bk.icon, sizeof(bk.icon), "common://ico_64x_Back.png");
+            CopyStr(bk.cmd, sizeof(bk.cmd), "EcNavBack");
+            bk.enabled = true;
+
+            DashSlot& u2 = ch.slots[ch.slot_count++];
+            if (is_games) {
+                CopyStr(u2.name, sizeof(u2.name), "StockLibrary");
+                CopyStr(u2.description, sizeof(u2.description), is_ru ? "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB1\xD0\xB8\xD0\xB1\xD0\xBB\xD0\xB8\xD0\xBE\xD1\x82\xD0\xB5\xD0\xBA\xD0\xB0" : "Stock Library");
+                CopyStr(u2.icon, sizeof(u2.icon), "common://ico_64x_controller.png");
+                CopyStr(u2.cmd, sizeof(u2.cmd), "EcNavToURI");
+                CopyStr(u2.param, sizeof(u2.param), "gameslibrary:_RootTitle=%slot_description%;");
+            } else {
+                CopyStr(u2.name, sizeof(u2.name), "LayoutEditor");
+                CopyStr(u2.description, sizeof(u2.description), is_ru ? "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0" : "Layout Editor");
+                CopyStr(u2.icon, sizeof(u2.icon), "common://ico_64x_addEditText.png");
+                CopyStr(u2.cmd, sizeof(u2.cmd), "EcLaunchLocalTitle");
+                CopyStr(u2.param, sizeof(u2.param), "hdd1:\\Plugins\\metro360\\editor\\MetroLayoutEditor.xex");
+            }
+            u2.enabled = true;
+        }
+
+        while (ch.slot_count < 8 && cur < icnt) {
+            const LibraryEntry& it = items[idxs[cur++]];
+            DashSlot& sl = ch.slots[ch.slot_count++];
+            CopyStr(sl.name, sizeof(sl.name), it.id[0] ? it.id : "Item");
+            CopyStr(sl.description, sizeof(sl.description), it.title[0] ? it.title : it.id);
+            if (it.cover[0]) {
+                _snprintf(sl.shallow_img, sizeof(sl.shallow_img) - 1, "epix://metro360_covers/%s", it.cover);
+                sl.shallow_img[sizeof(sl.shallow_img) - 1] = '\0';
+            } else {
+                CopyStr(sl.icon, sizeof(sl.icon), it.icon[0] ? it.icon : (is_games ? "common://ico_64x_controller.png" : "common://ico_64x_Apps.png"));
+            }
+            CopyStr(sl.cmd, sizeof(sl.cmd), "EcLaunchLocalTitle");
+            CopyStr(sl.param, sizeof(sl.param), it.launch);
+            sl.enabled = (it.launch[0] != '\0');
+        }
+        page++;
+    } while (cur < icnt);
+
+    char* xml = static_cast<char*>(malloc(131072));
+    if (!xml) return false;
+    DWORD len = 0;
+    bool ok = BuildDashHomeXml(&m, xml, 131072, &len) && WriteFileAtomic(out_path, xml, len);
+    free(xml);
+    return ok;
+}
+
+bool RebuildLibraryManifests(const LibraryEntry* items, int count) {
+    bool ok1 = WriteOneHubManifest("game", items, count, true,  "metro360:\\mygames.xml");
+    bool ok2 = WriteOneHubManifest("game", items, count, false, "metro360:\\mygames_en.xml");
+    bool ok3 = WriteOneHubManifest("app",  items, count, true,  "metro360:\\myapps.xml");
+    bool ok4 = WriteOneHubManifest("app",  items, count, false, "metro360:\\myapps_en.xml");
+    return ok1 && ok2 && ok3 && ok4;
+}
+
+int ScanConsoleMedia(LibraryEntry* out_items, int count, int max_count) {
+    if (!out_items || max_count <= 0) return count;
+    // GOD / XBLA packages
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA("hdd1:\\Content\\0000000000000000\\*", &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        char tids[96][12];
+        int tcnt = 0;
+        do {
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && IsEightHexEd(fd.cFileName) && tcnt < 96) {
+                CopyStr(tids[tcnt++], 12, fd.cFileName);
+            }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+
+        const char* subs[2] = { "00007000", "000D0000" };
+        for (int t = 0; t < tcnt && count < max_count; ++t) {
+            for (int s = 0; s < 2 && count < max_count; ++s) {
+                char pat[160];
+                _snprintf(pat, sizeof(pat) - 1, "hdd1:\\Content\\0000000000000000\\%s\\%s\\*", tids[t], subs[s]);
+                pat[sizeof(pat) - 1] = '\0';
+                WIN32_FIND_DATAA pfd;
+                HANDLE hp = FindFirstFileA(pat, &pfd);
+                if (hp == INVALID_HANDLE_VALUE) continue;
+                do {
+                    if ((pfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+                    if (pfd.nFileSizeHigh == 0 && pfd.nFileSizeLow < 0x1000u) continue;
+                    if (count >= max_count) break;
+                    char pkg[220], launch[240];
+                    _snprintf(pkg, sizeof(pkg) - 1, "hdd1:\\Content\\0000000000000000\\%s\\%s\\%s", tids[t], subs[s], pfd.cFileName);
+                    pkg[sizeof(pkg) - 1] = '\0';
+                    _snprintf(launch, sizeof(launch) - 1, "@stfs:%s", pkg);
+                    launch[sizeof(launch) - 1] = '\0';
+                    if (HasLibLaunch(out_items, count, launch)) continue;
+                    char tid[9], nm[96];
+                    DWORD ct = 0;
+                    if (ReadStfsEd(pkg, tid, &ct, nm) && (ct == 0x00007000u || ct == 0x000D0000u)) {
+                        LibraryEntry& e = out_items[count];
+                        ZeroMemory(&e, sizeof(e));
+                        CopyStr(e.kind, sizeof(e.kind), "game");
+                        CopyStr(e.title_id, sizeof(e.title_id), tid[0] ? tid : tids[t]);
+                        CopyStr(e.title, sizeof(e.title), nm[0] ? nm : tids[t]);
+                        CopyStr(e.launch, sizeof(e.launch), launch);
+                        CopyStr(e.icon, sizeof(e.icon), "common://ico_64x_controller.png");
+                        EnsureUniqueId(out_items, count, e.title, e.id);
+                        count++;
+                    }
+                } while (FindNextFileA(hp, &pfd));
+                FindClose(hp);
+            }
+        }
+    }
+
+    ScanLibXexRec("hdd1:\\Games",     "game", 0, out_items, &count, max_count);
+    ScanLibXexRec("hdd1:\\Ports",     "game", 0, out_items, &count, max_count);
+    ScanLibXexRec("hdd1:\\Apps",      "app",  0, out_items, &count, max_count);
+    ScanLibXexRec("hdd1:\\Utils",     "app",  0, out_items, &count, max_count);
+    ScanLibXexRec("hdd1:\\Homebrew",  "app",  0, out_items, &count, max_count);
+    return count;
+}
+
+bool DownloadXboxCoverHttp(const char* title_id, const char* out_jpg_path) {
+    if (!IsEightHexEd(title_id) || !out_jpg_path) return false;
+    if (!EnsureEditorNet()) return false;
+
+    char tid_low[10];
+    for (int i = 0; i < 8; ++i) {
+        char c = title_id[i];
+        tid_low[i] = (c >= 'A' && c <= 'F') ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    tid_low[8] = '\0';
+
+    XNDNS* dns = NULL;
+    if (NetDll_XNetDnsLookup(2, "download.xbox.com", NULL, &dns) != 0 || !dns) return false;
+    for (int i = 0; i < 50 && dns->iStatus == WSAEINPROGRESS; ++i) Sleep(100);
+    if (dns->iStatus != 0 || dns->cina == 0) {
+        NetDll_XNetDnsRelease(2, dns);
+        return false;
+    }
+    IN_ADDR host_ip = dns->aina[0];
+    NetDll_XNetDnsRelease(2, dns);
+
+    SOCKET s = NetDll_socket(2, AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return false;
+    BOOL opt_true = TRUE;
+    NetDll_setsockopt(2, s, SOL_SOCKET, 0x5801, reinterpret_cast<const char*>(&opt_true), sizeof(opt_true));
+    DWORD timeout_ms = 6000;
+    NetDll_setsockopt(2, s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout_ms), sizeof(timeout_ms));
+
+    sockaddr_in addr;
+    ZeroMemory(&addr, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr = host_ip;
+    addr.sin_port = htons(80);
+    if (NetDll_connect(2, s, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
+        NetDll_closesocket(2, s);
+        return false;
+    }
+
+    char req[256];
+    int rlen = _snprintf(req, sizeof(req) - 1,
+        "GET /content/images/66acd000-77fe-1000-9115-d802%s/1033/boxartlg.jpg HTTP/1.0\r\n"
+        "Host: download.xbox.com\r\n"
+        "User-Agent: Xbox/2.0.17559.0\r\n"
+        "Connection: close\r\n\r\n", tid_low);
+    NetDll_send(2, s, req, rlen, 0);
+
+    const DWORD kMaxBuf = 262144;
+    BYTE* resp = static_cast<BYTE*>(malloc(kMaxBuf));
+    if (!resp) { NetDll_closesocket(2, s); return false; }
+    DWORD total = 0;
+    while (total < kMaxBuf) {
+        int n = NetDll_recv(2, s, reinterpret_cast<char*>(resp + total), static_cast<int>(kMaxBuf - total), 0);
+        if (n <= 0) break;
+        total += static_cast<DWORD>(n);
+    }
+    NetDll_closesocket(2, s);
+
+    bool ok = false;
+    if (total > 64) {
+        // Check HTTP 200 and locate "\r\n\r\n"
+        resp[total < kMaxBuf ? total : (kMaxBuf - 1)] = '\0';
+        if (strstr(reinterpret_cast<const char*>(resp), " 200 ") != NULL) {
+            const char* sep = strstr(reinterpret_cast<const char*>(resp), "\r\n\r\n");
+            if (sep) {
+                const BYTE* body = reinterpret_cast<const BYTE*>(sep + 4);
+                DWORD blen = total - static_cast<DWORD>(body - resp);
+                if (blen > 100 && body[0] == 0xFF && body[1] == 0xD8) {
+                    CreateDirectoryA("metro360:\\covers", NULL);
+                    ok = WriteFileAtomic(out_jpg_path, body, blen);
+                }
+            }
+        }
+    }
+    free(resp);
+    return ok;
 }

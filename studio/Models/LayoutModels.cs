@@ -77,3 +77,35 @@ public sealed record DiscoveredConsole(
     string Version,
     string Build,
     string ActiveLayout);
+
+public sealed class LibraryItem
+{
+    public string Id { get; set; } = "";
+    public string Kind { get; set; } = "game"; // "game" or "app"
+    public string Title { get; set; } = "";
+    public string LaunchPath { get; set; } = "";
+    public string TitleId { get; set; } = "";
+    public string CoverFile { get; set; } = "";
+    public string IconPath { get; set; } = "common://ico_64x_controller.png";
+    public string Description { get; set; } = "";
+}
+
+public sealed class LibraryCollection
+{
+    public List<LibraryItem> Games { get; set; } = new();
+    public List<LibraryItem> Apps { get; set; } = new();
+}
+
+public sealed record CoverSearchResult(
+    string Source,
+    string Title,
+    string TitleId,
+    string ImageUrl,
+    bool IsFullWraparound,
+    string Subtitle);
+
+public sealed record ScannedMediaEntry(
+    string Kind,
+    string TitleId,
+    string Title,
+    string LaunchPath);

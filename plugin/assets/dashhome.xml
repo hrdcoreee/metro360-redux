@@ -149,6 +149,23 @@
             <description>игры</description>
             <slotgroup>
                 <slot>
+                    <name>My Games Plus</name>
+                    <description>Мои игры+</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_games.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_mygames.xml</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+            <slotgroup>
+                <slot>
                     <name>My Games</name>
                     <description>Мои игры</description>
                     <deepasset>
@@ -260,6 +277,23 @@
                         <action>EpixCmd</action>
                         <cmd>EcNavToURI</cmd>
                         <param>applibrary:_LibraryType=apps;</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+            <slotgroup>
+                <slot>
+                    <name>My Apps Plus</name>
+                    <description>Приложения+</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_Apps.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcNavToLocalEpixManifest</cmd>
+                        <param>epix://metro360_myapps.xml</param>
                     </onclick>
                 </slot>
             </slotgroup>

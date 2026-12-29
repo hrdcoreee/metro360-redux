@@ -16,6 +16,12 @@ public sealed class PresetStore
     public string LayoutsManifestEnPath { get; }
     public string ActiveDashHomePath { get; }
     public string AccentConfigPath { get; }
+    public string CoversDir { get; }
+    public string LibraryJsonPath { get; }
+    public string MyGamesXmlPath { get; }
+    public string MyGamesEnXmlPath { get; }
+    public string MyAppsXmlPath { get; }
+    public string MyAppsEnXmlPath { get; }
 
     public PresetStore()
     {
@@ -24,25 +30,38 @@ public sealed class PresetStore
         {
             LayoutsDir = Path.Combine(repoAssets, "layouts");
             PreviewsDir = Path.Combine(repoAssets, "previews");
+            CoversDir = Path.Combine(repoAssets, "covers");
             LayoutsManifestPath = Path.Combine(repoAssets, "layouts.xml");
             LayoutsManifestEnPath = Path.Combine(repoAssets, "layouts_en.xml");
             ActiveDashHomePath = Path.Combine(repoAssets, "dashhome.xml");
             AccentConfigPath = Path.Combine(repoAssets, "accent.txt");
+            LibraryJsonPath = Path.Combine(repoAssets, "library.json");
+            MyGamesXmlPath = Path.Combine(repoAssets, "mygames.xml");
+            MyGamesEnXmlPath = Path.Combine(repoAssets, "mygames_en.xml");
+            MyAppsXmlPath = Path.Combine(repoAssets, "myapps.xml");
+            MyAppsEnXmlPath = Path.Combine(repoAssets, "myapps_en.xml");
         }
         else
         {
             var baseDir = Path.Combine(AppContext.BaseDirectory, "presets");
             LayoutsDir = Path.Combine(baseDir, "layouts");
             PreviewsDir = Path.Combine(baseDir, "previews");
+            CoversDir = Path.Combine(baseDir, "covers");
             LayoutsManifestPath = Path.Combine(baseDir, "layouts.xml");
             LayoutsManifestEnPath = Path.Combine(baseDir, "layouts_en.xml");
             ActiveDashHomePath = Path.Combine(baseDir, "dashhome.xml");
             AccentConfigPath = Path.Combine(baseDir, "accent.txt");
+            LibraryJsonPath = Path.Combine(baseDir, "library.json");
+            MyGamesXmlPath = Path.Combine(baseDir, "mygames.xml");
+            MyGamesEnXmlPath = Path.Combine(baseDir, "mygames_en.xml");
+            MyAppsXmlPath = Path.Combine(baseDir, "myapps.xml");
+            MyAppsEnXmlPath = Path.Combine(baseDir, "myapps_en.xml");
         }
         IndexPath = Path.Combine(LayoutsDir, "presets.json");
 
         Directory.CreateDirectory(LayoutsDir);
         Directory.CreateDirectory(PreviewsDir);
+        Directory.CreateDirectory(CoversDir);
         EnsureSeededIfEmpty();
     }
 
@@ -119,6 +138,52 @@ public sealed class PresetStore
     public void SaveAccentHex(string hex)
     {
         try { File.WriteAllText(AccentConfigPath, Catalog.NormalizeHex(hex)); } catch { }
+    }
+
+    public LibraryCollection LoadLibrary()
+    {
+        try
+        {
+            if (File.Exists(LibraryJsonPath))
+            {
+                var json = File.ReadAllText(LibraryJsonPath);
+                return JsonSerializer.Deserialize<LibraryCollection>(json, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                }) ?? new LibraryCollection();
+            }
+        }
+        catch { }
+        return new LibraryCollection();
+    }
+
+    public void SaveLibrary(LibraryCollection lib)
+    {
+        var json = JsonSerializer.Serialize(lib, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        });
+        File.WriteAllText(LibraryJsonPath, json);
+        File.WriteAllText(MyGamesXmlPath, LayoutXmlCodec.BuildLibraryHubXml("game", lib.Games, AppLang.Ru));
+        File.WriteAllText(MyGamesEnXmlPath, LayoutXmlCodec.BuildLibraryHubXml("game", lib.Games, AppLang.En));
+        File.WriteAllText(MyAppsXmlPath, LayoutXmlCodec.BuildLibraryHubXml("app", lib.Apps, AppLang.Ru));
+        File.WriteAllText(MyAppsEnXmlPath, LayoutXmlCodec.BuildLibraryHubXml("app", lib.Apps, AppLang.En));
+    }
+
+    public string SaveCoverBytes(string itemId, byte[] jpegBytes)
+    {
+        Directory.CreateDirectory(CoversDir);
+        var fileName = $"{LayoutXmlCodec.SanitizePresetId(itemId)}.jpg";
+        File.WriteAllBytes(Path.Combine(CoversDir, fileName), jpegBytes);
+        return fileName;
+    }
+
+    public byte[]? LoadCoverBytes(string? coverFile)
+    {
+        if (string.IsNullOrWhiteSpace(coverFile)) return null;
+        var path = Path.Combine(CoversDir, coverFile);
+        return File.Exists(path) ? File.ReadAllBytes(path) : null;
     }
 
     public PresetEntry SavePreset(string rawId, string title, string subtitle, DashManifest model, bool alsoWriteActive = false)

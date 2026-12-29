@@ -250,6 +250,93 @@ public static class LayoutXmlCodec
         return BuildDashHomeXml(model);
     }
 
+    public static string BuildLibraryHubXml(string kind, IReadOnlyList<LibraryItem> items, AppLang lang = AppLang.Ru)
+    {
+        bool isGames = !string.Equals(kind, "app", StringComparison.OrdinalIgnoreCase);
+        var model = new DashManifest
+        {
+            Id = isGames ? "metro360mygames" : "metro360myapps",
+            DefaultChannelId = "PAGE1",
+        };
+
+        // Page 1 reserves 2 utility slots (Back + Stock Library / Layout Editor), leaving 6 items on page 1 and 8 on later pages.
+        var remaining = items.ToList();
+        int pageIdx = 1;
+        do
+        {
+            var ch = new DashChannel
+            {
+                Id = $"PAGE{pageIdx}",
+                Description = isGames
+                    ? (pageIdx == 1 ? (lang == AppLang.Ru ? "мои игры" : "my games") : (lang == AppLang.Ru ? $"игры {pageIdx}" : $"games {pageIdx}"))
+                    : (pageIdx == 1 ? (lang == AppLang.Ru ? "приложения" : "apps") : (lang == AppLang.Ru ? $"приложения {pageIdx}" : $"apps {pageIdx}")),
+                Template = "epix://template6hd.xur",
+                VuiContext = isGames ? "game" : "",
+            };
+
+            if (pageIdx == 1)
+            {
+                ch.Slots.Add(new DashSlot
+                {
+                    Name = "Back",
+                    Description = lang == AppLang.Ru ? "Назад" : "Back",
+                    Icon = "common://ico_64x_Back.png",
+                    Cmd = "EcNavBack",
+                    Enabled = true,
+                });
+                if (isGames)
+                {
+                    ch.Slots.Add(new DashSlot
+                    {
+                        Name = "StockLibrary",
+                        Description = lang == AppLang.Ru ? "Системная библиотека" : "Stock Library",
+                        Icon = "common://ico_64x_controller.png",
+                        Cmd = "EcNavToURI",
+                        Param = "gameslibrary:_RootTitle=%slot_description%;",
+                        Enabled = true,
+                    });
+                }
+                else
+                {
+                    ch.Slots.Add(new DashSlot
+                    {
+                        Name = "LayoutEditor",
+                        Description = lang == AppLang.Ru ? "Редактор макета" : "Layout Editor",
+                        Icon = "common://ico_64x_addEditText.png",
+                        Cmd = "EcLaunchLocalTitle",
+                        Param = @"hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex",
+                        Enabled = true,
+                    });
+                }
+            }
+
+            int take = pageIdx == 1 ? 6 : 8;
+            foreach (var it in remaining.Take(take))
+            {
+                var safeName = string.IsNullOrWhiteSpace(it.Id) ? SanitizePresetId(it.Title) : it.Id;
+                var desc = string.IsNullOrWhiteSpace(it.Title) ? safeName : it.Title;
+                ch.Slots.Add(new DashSlot
+                {
+                    Name = safeName,
+                    Description = desc,
+                    Icon = string.IsNullOrWhiteSpace(it.IconPath)
+                        ? (isGames ? "common://ico_64x_controller.png" : "common://ico_64x_Apps.png")
+                        : it.IconPath,
+                    ShallowImg = string.IsNullOrWhiteSpace(it.CoverFile) ? "" : $"epix://metro360_covers/{it.CoverFile}",
+                    Cmd = "EcLaunchLocalTitle",
+                    Param = it.LaunchPath,
+                    Enabled = !string.IsNullOrWhiteSpace(it.LaunchPath),
+                });
+            }
+
+            remaining = remaining.Skip(take).ToList();
+            model.Channels.Add(ch);
+            pageIdx++;
+        } while (remaining.Count > 0 && pageIdx <= 10);
+
+        return BuildDashHomeXml(model);
+    }
+
     public static string SanitizePresetId(string raw)
     {
         var s = Regex.Replace((raw ?? "").Trim().ToLowerInvariant(), @"[^a-z0-9_-]+", "_").Trim('_');
