@@ -54,25 +54,26 @@
           <Border Width="18" Height="18" CornerRadius="9" Background="#24A622" />
           <TextBlock Text="Metro360 Studio" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
           <Border Width="1" Height="22" Background="#2C333C" Margin="4,0" />
-          <Button Content="Сохранить пресет" Click="OnSavePresetClick" />
-          <Button Content="Импорт XML" Click="OnImportXmlClick" />
-          <Button Content="Экспорт XML" Click="OnExportXmlClick" />
-          <Button Content="На USB" Click="OnExportUsbClick" />
+          <Button Name="BtnSavePreset" Content="Сохранить пресет" Click="OnSavePresetClick" />
+          <Button Name="BtnImportXml" Content="Импорт XML" Click="OnImportXmlClick" />
+          <Button Name="BtnExportXml" Content="Экспорт XML" Click="OnExportXmlClick" />
+          <Button Name="BtnExportUsb" Content="На USB" Click="OnExportUsbClick" />
+          <Button Name="BtnLang" Content="RU" FontWeight="Bold" Click="OnToggleLangClick" />
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Button Content="Найти Xbox" Classes="primary" Click="OnDiscoverClick" />
+          <Button Name="BtnDiscover" Content="Найти Xbox" Classes="primary" Click="OnDiscoverClick" />
           <TextBox Name="HostBox" Width="128" Text="192.168.1.138" FontFamily="Consolas" VerticalContentAlignment="Center" />
-          <Button Content="Связь" Click="OnPingClick" />
+          <Button Name="BtnPing" Content="Связь" Click="OnPingClick" />
           <Border Name="StatusPill" Background="#20252C" BorderBrush="#2C333C" BorderThickness="1" CornerRadius="10" Padding="9,4" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Ellipse Name="StatusDot" Width="8" Height="8" Fill="#687382" />
               <TextBlock Name="StatusText" Text="не подключено" FontSize="11" Foreground="#98A2AE" />
             </StackPanel>
           </Border>
-          <Button Content="Считать" Click="OnPullClick" />
-          <Button Content="Применить + Reload" Classes="primary" Click="OnApplyReloadClick" />
-          <Button Content="Синхр. пресеты" Click="OnSyncPresetsClick" />
+          <Button Name="BtnPull" Content="Считать" Click="OnPullClick" />
+          <Button Name="BtnApplyReload" Content="Применить + Reload" Classes="primary" Click="OnApplyReloadClick" />
+          <Button Name="BtnSyncPresets" Content="Синхр. пресеты" Click="OnSyncPresetsClick" />
         </StackPanel>
       </DockPanel>
     </Border>

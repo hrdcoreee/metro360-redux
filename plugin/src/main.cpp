@@ -16,6 +16,7 @@
 #include "kernel_ext.h"
 #include "ppc_hook.h"
 #include "net_sync.h"
+#include "loc_xml.h"
 
 namespace {
 
@@ -211,9 +212,14 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
     if (EqualsInsensitiveW(uri, L"epix://dashhome-offline.xml") ||
         EqualsInsensitiveW(uri, L"epix://dashhome.xml")) {
         if (GetFileAttributesA(kCustomHomePath) != static_cast<DWORD>(-1)) {
+            const bool is_ru = metro360::IsConsoleRussian();
+            const char* loc_path = "metro360:\\dashhome_loc.xml";
             LPCWSTR target = L"file://metro360:/dashhome.xml";
+            if (metro360::TranslateManifestXml(kCustomHomePath, loc_path, is_ru)) {
+                target = L"file://metro360:/dashhome_loc.xml";
+            }
             LONG hr = orig(target, out_ptr, arg3);
-            PluginLog("redirect '%s' -> 'file://metro360:/dashhome.xml' (hr=0x%08lX)", narrow, hr);
+            PluginLog("redirect '%s' (ru=%d) -> hr=0x%08lX", narrow, is_ru ? 1 : 0, hr);
             return hr;
         }
         PluginLog("custom dashhome.xml not found, using stock '%s'", narrow);
@@ -221,12 +227,43 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
 
     // EcNavToLocalEpixManifest builds "epix://metro360_<file>" -> rewrite to file://metro360:/<file>
     if (StartsWithInsensitiveW(uri, L"epix://metro360_")) {
+        const bool is_ru = metro360::IsConsoleRussian();
         wchar_t rewritten[260];
         const wchar_t* prefix = L"file://metro360:/";
         const size_t plen = wcslen(prefix);
         const wchar_t* rest = uri + 16;
         size_t rlen = wcslen(rest);
-        if (plen + rlen < 259) {
+        if (plen + rlen < 250) {
+            if (!is_ru && EqualsInsensitiveW(rest, L"layouts.xml")) {
+                if (GetFileAttributesA("metro360:\\layouts_en.xml") != static_cast<DWORD>(-1)) {
+                    rest = L"layouts_en.xml";
+                } else if (metro360::TranslateManifestXml("metro360:\\layouts.xml", "metro360:\\layouts_loc.xml", false)) {
+                    rest = L"layouts_loc.xml";
+                }
+            } else if (!is_ru && EqualsInsensitiveW(rest, L"store.xml")) {
+                if (GetFileAttributesA("metro360:\\store_en.xml") != static_cast<DWORD>(-1)) {
+                    rest = L"store_en.xml";
+                } else if (metro360::TranslateManifestXml("metro360:\\store.xml", "metro360:\\store_loc.xml", false)) {
+                    rest = L"store_loc.xml";
+                }
+            } else if (!is_ru && StartsWithInsensitiveW(rest, L"previews/") && rlen > 13) {
+                char narrow_rest[200];
+                NarrowW(rest + 9, narrow_rest, sizeof(narrow_rest));
+                size_t nlen = strlen(narrow_rest);
+                if (nlen > 4 && _stricmp(narrow_rest + nlen - 4, ".jpg") == 0) {
+                    narrow_rest[nlen - 4] = '\0';
+                    char en_hdd[220];
+                    _snprintf(en_hdd, sizeof(en_hdd) - 1, "metro360:\\previews\\%s_en.jpg", narrow_rest);
+                    en_hdd[sizeof(en_hdd) - 1] = '\0';
+                    if (GetFileAttributesA(en_hdd) != static_cast<DWORD>(-1)) {
+                        wchar_t en_uri[260];
+                        swprintf(en_uri, L"file://metro360:/previews/%S_en.jpg", narrow_rest);
+                        LONG hr = orig(en_uri, out_ptr, arg3);
+                        PluginLog("redirect EN preview '%s' (hr=0x%08lX)", narrow, hr);
+                        return hr;
+                    }
+                }
+            }
             wcscpy(rewritten, prefix);
             wcscpy(rewritten + plen, rest);
             LONG hr = orig(rewritten, out_ptr, arg3);
@@ -421,7 +458,10 @@ static bool InstallDashHooks() {
 static DWORD WINAPI MonitorThread(LPVOID) {
     LinkMount("metro360:", kPluginDeviceDir);
     LinkMount("hdd1:", kHddRootDevice);
-    PluginLog("metro360-redux plugin started (build=%u)", XboxKrnlVersion ? XboxKrnlVersion->Build : 0);
+    PluginLog("metro360-redux plugin started (build=%u, lang=%lu, ru=%d)",
+              XboxKrnlVersion ? XboxKrnlVersion->Build : 0,
+              static_cast<unsigned long>(metro360::GetConsoleLanguageCode()),
+              metro360::IsConsoleRussian() ? 1 : 0);
     metro360::StartLayoutSyncServer(&g_running, PluginLog, LinkMount);
 
     // Keep trampoline references live against aggressive linker stripping.

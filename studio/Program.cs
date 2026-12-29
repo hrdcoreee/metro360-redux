@@ -12,6 +12,22 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Length >= 1 && string.Equals(args[0], "--regen-previews", StringComparison.OrdinalIgnoreCase))
+        {
+            var store = new PresetStore();
+            var list = store.LoadIndex();
+            foreach (var p in list)
+            {
+                var m = store.LoadPresetModel(p.Id);
+                var enJpg = PreviewRenderer.RenderCardJpeg(m, p.Title, p.Subtitle, 512, 92, AppLang.En);
+                File.WriteAllBytes(Path.Combine(store.PreviewsDir, $"{p.Id}_en.jpg"), enJpg);
+                Console.WriteLine($"Generated {p.Id}_en.jpg ({enJpg.Length} B)");
+            }
+            File.WriteAllText(store.LayoutsManifestPath, LayoutXmlCodec.BuildLayoutsManifestXml(list, AppLang.Ru));
+            File.WriteAllText(store.LayoutsManifestEnPath, LayoutXmlCodec.BuildLayoutsManifestXml(list, AppLang.En));
+            Console.WriteLine("REGEN_OK: layouts.xml + layouts_en.xml + *_en.jpg");
+            return 0;
+        }
         if (args.Length >= 1 && string.Equals(args[0], "--self-test", StringComparison.OrdinalIgnoreCase))
         {
             string? host = args.Length >= 2 ? args[1] : null;

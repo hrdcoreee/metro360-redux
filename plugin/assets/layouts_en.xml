@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest>
+  <id>metro360layouts</id>
+  <defaultchannelid>LAYOUTS</defaultchannelid>
+  <channel>
+    <id>LAYOUTS</id>
+    <channeldef layouttemplate="epix://template6hd.xur">
+      <description>Layouts</description>
+      <slotgroup>
+        <slot>
+          <name>Back</name>
+          <description>Back</description>
+          <deepasset>
+            <format>EpixScene</format>
+            <path>EsLiveTile</path>
+            <param>common://ico_64x_Back.png</param>
+          </deepasset>
+          <onclick>
+            <button>A</button>
+            <action>EpixCmd</action>
+            <cmd>EcNavBack</cmd>
+          </onclick>
+        </slot>
+      </slotgroup>
+      <slotgroup>
+        <slot>
+          <name>LayoutEditor</name>
+          <description>Layout Editor</description>
+          <deepasset>
+            <format>EpixScene</format>
+            <path>EsLiveTile</path>
+            <param>common://ico_64x_addEditText.png</param>
+          </deepasset>
+          <onclick>
+            <button>A</button>
+            <action>EpixCmd</action>
+            <cmd>EcLaunchLocalTitle</cmd>
+            <param>hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex</param>
+          </onclick>
+        </slot>
+      </slotgroup>
+      <slotgroup>
+        <slot>
+          <name>grid4x2</name>
+          <description>4×2 Grid</description>
+          <shallowimg>epix://metro360_previews/grid4x2.jpg</shallowimg>
+          <onclick>
+            <button>A</button>
+            <action>EpixCmd</action>
+            <cmd>EcLaunchLocalTitle</cmd>
+            <param>@layout:grid4x2.xml</param>
+          </onclick>
+        </slot>
+      </slotgroup>
+      <slotgroup>
+        <slot>
+          <name>classic_metro</name>
+          <description>Classic Metro</description>
+          <shallowimg>epix://metro360_previews/classic_metro.jpg</shallowimg>
+          <onclick>
+            <button>A</button>
+            <action>EpixCmd</action>
+            <cmd>EcLaunchLocalTitle</cmd>
+            <param>@layout:classic_metro.xml</param>
+          </onclick>
+        </slot>
+      </slotgroup>
+      <slotgroup>
+        <slot>
+          <name>hero_center</name>
+          <description>Center Hero</description>
+          <shallowimg>epix://metro360_previews/hero_center.jpg</shallowimg>
+          <onclick>
+            <button>A</button>
+            <action>EpixCmd</action>
+            <cmd>EcLaunchLocalTitle</cmd>
+            <param>@layout:hero_center.xml</param>
+          </onclick>
+        </slot>
+      </slotgroup>
+      <slotgroup>
+        <slot>
+          <name>minimal_hero</name>
+          <description>Minimal</description>
+          <shallowimg>epix://metro360_previews/minimal_hero.jpg</shallowimg>
+          <onclick>
+            <button>A</button>
+            <action>EpixCmd</action>
+            <cmd>EcLaunchLocalTitle</cmd>
+            <param>@layout:minimal_hero.xml</param>
+          </onclick>
+        </slot>
+      </slotgroup>
+    </channeldef>
+  </channel>
+</manifest>

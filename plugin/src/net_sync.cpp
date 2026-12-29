@@ -44,6 +44,7 @@ extern "C" {
 const char* kPluginDeviceDir  = "\\Device\\Harddisk0\\Partition1\\Plugins\\metro360";
 const char* kHomePath         = "metro360:\\dashhome.xml";
 const char* kLayoutsPath      = "metro360:\\layouts.xml";
+const char* kLayoutsEnPath    = "metro360:\\layouts_en.xml";
 const char* kLayoutsDir       = "metro360:\\layouts";
 const char* kPreviewsDir      = "metro360:\\previews";
 const char* kActiveLayoutPath = "metro360:\\active_layout.txt";
@@ -404,6 +405,11 @@ static void HandleClient(SOCKET client) {
             DWORD sz = static_cast<DWORD>(strtoul(line + 12, NULL, 10));
             if (ReceiveAndWriteFile(client, kLayoutsPath, sz, true, false)) {
                 SyncLog("PUT_LAYOUTS ok (%lu B)", static_cast<unsigned long>(sz));
+            }
+        } else if (_strnicmp(line, "PUT_LAYOUTS_EN ", 15) == 0) {
+            DWORD sz = static_cast<DWORD>(strtoul(line + 15, NULL, 10));
+            if (ReceiveAndWriteFile(client, kLayoutsEnPath, sz, true, false)) {
+                SyncLog("PUT_LAYOUTS_EN ok (%lu B)", static_cast<unsigned long>(sz));
             }
         } else if (_strnicmp(line, "PUT_PRESET ", 11) == 0) {
             char name[80];

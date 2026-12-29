@@ -190,7 +190,7 @@ public static class LayoutXmlCodec
         return doc.Declaration + "\n" + doc.Root + "\n";
     }
 
-    public static string BuildLayoutsManifestXml(IReadOnlyList<PresetEntry> presets)
+    public static string BuildLayoutsManifestXml(IReadOnlyList<PresetEntry> presets, AppLang lang = AppLang.Ru)
     {
         var model = new DashManifest
         {
@@ -205,13 +205,13 @@ public static class LayoutXmlCodec
             var ch = new DashChannel
             {
                 Id = p == 0 ? "LAYOUTS" : $"LAYOUTS_{p + 1}",
-                Description = p == 0 ? "Макеты" : $"Макеты {p + 1}",
+                Description = p == 0 ? (lang == AppLang.Ru ? "Макеты" : "Layouts") : (lang == AppLang.Ru ? $"Макеты {p + 1}" : $"Layouts {p + 1}"),
                 Template = "epix://template6hd.xur",
             };
             ch.Slots.Add(new DashSlot
             {
                 Name = "Back",
-                Description = "Назад",
+                Description = lang == AppLang.Ru ? "Назад" : "Back",
                 Icon = "common://ico_64x_Back.png",
                 Cmd = "EcNavBack",
                 Enabled = true,
@@ -219,7 +219,7 @@ public static class LayoutXmlCodec
             ch.Slots.Add(new DashSlot
             {
                 Name = "LayoutEditor",
-                Description = "Редактор макета",
+                Description = lang == AppLang.Ru ? "Редактор макета" : "Layout Editor",
                 Icon = "common://ico_64x_addEditText.png",
                 Cmd = "EcLaunchLocalTitle",
                 Param = @"hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex",
@@ -230,10 +230,12 @@ public static class LayoutXmlCodec
             {
                 var fname = string.IsNullOrWhiteSpace(entry.File) ? $"{entry.Id}.xml" : entry.File;
                 var jname = string.IsNullOrWhiteSpace(entry.Preview) ? $"{entry.Id}.jpg" : entry.Preview;
+                var title = string.IsNullOrWhiteSpace(entry.Title) ? entry.Id : entry.Title;
+                if (lang == AppLang.En) title = Catalog.TranslateToEnglish(title);
                 ch.Slots.Add(new DashSlot
                 {
                     Name = entry.Id,
-                    Description = string.IsNullOrWhiteSpace(entry.Title) ? entry.Id : entry.Title,
+                    Description = title,
                     Icon = "",
                     ShallowImg = $"epix://metro360_previews/{jname}",
                     Cmd = "EcLaunchLocalTitle",

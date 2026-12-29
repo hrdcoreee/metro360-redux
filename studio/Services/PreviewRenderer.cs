@@ -29,8 +29,9 @@ public static class PreviewRenderer
         return s.TrimEnd() + "…";
     }
 
-    public static byte[] RenderCardJpeg(DashManifest model, string title = "", string subtitle = "", int size = 512, int quality = 92)
+    public static byte[] RenderCardJpeg(DashManifest model, string title = "", string subtitle = "", int size = 512, int quality = 92, AppLang? langOverride = null)
     {
+        var lang = langOverride ?? Loc.Current;
         var activeCh = model.Channels.FirstOrDefault(c =>
             c.Id.Equals(model.DefaultChannelId, StringComparison.OrdinalIgnoreCase))
             ?? model.Channels.FirstOrDefault()
@@ -63,14 +64,17 @@ public static class PreviewRenderer
         using var countPaint = new SKPaint { Color = new SKColor(195, 200, 206), TextSize = 20, IsAntialias = true, Typeface = boldTf };
         using var subPaint = new SKPaint { Color = new SKColor(160, 166, 174), TextSize = 17, IsAntialias = true, Typeface = regTf };
 
-        var badge = $"{tpl.ShortLabel}  •  {tpl.Name}".ToUpperInvariant();
+        var tplName = lang == AppLang.Ru ? tpl.Name : Catalog.TranslateToEnglish(tpl.Name);
+        var tplShort = lang == AppLang.Ru ? tpl.ShortLabel : tpl.ShortLabel.Replace("пл.", "tiles");
+        var badge = $"{tplShort}  •  {tplName}".ToUpperInvariant();
         canvas.DrawText(badge, 28, 44, badgePaint);
 
         var countText = $"{activeCh.Slots.Count}/{tpl.Slots.Count}";
         canvas.DrawText(countText, size - 28 - countPaint.MeasureText(countText), 44, countPaint);
 
-        if (!string.IsNullOrWhiteSpace(subtitle))
-            canvas.DrawText(Truncate(subtitle, subPaint, size - 56), 28, 72, subPaint);
+        var subText = lang == AppLang.Ru ? subtitle : Catalog.TranslateToEnglish(subtitle);
+        if (!string.IsNullOrWhiteSpace(subText))
+            canvas.DrawText(Truncate(subText, subPaint, size - 56), 28, 72, subPaint);
 
         // 16:9 miniature screen
         float scrW = size - 56;
@@ -100,7 +104,7 @@ public static class PreviewRenderer
         float ty = scrY + 34;
         foreach (var ch in model.Channels.Take(5))
         {
-            var lbl = Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(ch.Description) ? ch.Id : ch.Description);
+            var lbl = Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(ch.Description) ? ch.Id : ch.Description, lang);
             var p = ReferenceEquals(ch, activeCh) ? tabActive : tabDim;
             canvas.DrawText(lbl, tx, ty, p);
             tx += p.MeasureText(lbl) + 18;
@@ -164,7 +168,7 @@ public static class PreviewRenderer
                 {
                     labelPaint.TextSize = rect.Width >= 95 ? 13.5f : 11.5f;
                     labelPaint.Typeface = rect.Width >= 140 ? boldTf : regTf;
-                    var text = Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(sl.Description) ? sl.Name : sl.Description);
+                    var text = Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(sl.Description) ? sl.Name : sl.Description, lang);
                     canvas.DrawText(Truncate(text, labelPaint, rect.Width - 10), rect.Left + 6, rect.Bottom - 6, labelPaint);
                 }
             }
@@ -180,7 +184,7 @@ public static class PreviewRenderer
         using (var aDot = new SKPaint { Color = new SKColor(52, 198, 42), IsAntialias = true })
             canvas.DrawCircle(scrX + 34, scrY + scrH - 14, 6.5f, aDot);
         using (var aTxt = new SKPaint { Color = new SKColor(238, 242, 244), TextSize = 12, IsAntialias = true, Typeface = regTf })
-            canvas.DrawText("Выбрать", scrX + 46, scrY + scrH - 10, aTxt);
+            canvas.DrawText(lang == AppLang.Ru ? "Выбрать" : "Select", scrX + 46, scrY + scrH - 10, aTxt);
 
         canvas.Restore();
 
@@ -189,7 +193,7 @@ public static class PreviewRenderer
             canvas.DrawLine(28, 372, size - 28, 372, div);
 
         var summary = string.Join("  •  ", model.Channels.Take(4)
-            .Select(c => Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(c.Description) ? c.Id : c.Description).ToUpperInvariant()));
+            .Select(c => Catalog.ResolveDisplayText(string.IsNullOrWhiteSpace(c.Description) ? c.Id : c.Description, lang).ToUpperInvariant()));
         using (var sumPaint = new SKPaint { Color = new SKColor(135, 143, 152), TextSize = 14, IsAntialias = true, Typeface = regTf })
             canvas.DrawText(Truncate(summary, sumPaint, size - 56), 28, 398, sumPaint);
 

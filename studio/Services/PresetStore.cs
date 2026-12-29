@@ -13,6 +13,7 @@ public sealed class PresetStore
     public string PreviewsDir { get; }
     public string IndexPath { get; }
     public string LayoutsManifestPath { get; }
+    public string LayoutsManifestEnPath { get; }
     public string ActiveDashHomePath { get; }
 
     public PresetStore()
@@ -23,6 +24,7 @@ public sealed class PresetStore
             LayoutsDir = Path.Combine(repoAssets, "layouts");
             PreviewsDir = Path.Combine(repoAssets, "previews");
             LayoutsManifestPath = Path.Combine(repoAssets, "layouts.xml");
+            LayoutsManifestEnPath = Path.Combine(repoAssets, "layouts_en.xml");
             ActiveDashHomePath = Path.Combine(repoAssets, "dashhome.xml");
         }
         else
@@ -31,6 +33,7 @@ public sealed class PresetStore
             LayoutsDir = Path.Combine(baseDir, "layouts");
             PreviewsDir = Path.Combine(baseDir, "previews");
             LayoutsManifestPath = Path.Combine(baseDir, "layouts.xml");
+            LayoutsManifestEnPath = Path.Combine(baseDir, "layouts_en.xml");
             ActiveDashHomePath = Path.Combine(baseDir, "dashhome.xml");
         }
         IndexPath = Path.Combine(LayoutsDir, "presets.json");
@@ -106,10 +109,12 @@ public sealed class PresetStore
         var jpgName = $"{id}.jpg";
 
         var xml = LayoutXmlCodec.BuildDashHomeXml(model);
-        var jpg = PreviewRenderer.RenderCardJpeg(model, title, subtitle, 512, 92);
+        var jpgRu = PreviewRenderer.RenderCardJpeg(model, title, subtitle, 512, 92, AppLang.Ru);
+        var jpgEn = PreviewRenderer.RenderCardJpeg(model, title, subtitle, 512, 92, AppLang.En);
 
         File.WriteAllText(Path.Combine(LayoutsDir, xmlName), xml);
-        File.WriteAllBytes(Path.Combine(PreviewsDir, jpgName), jpg);
+        File.WriteAllBytes(Path.Combine(PreviewsDir, jpgName), jpgRu);
+        File.WriteAllBytes(Path.Combine(PreviewsDir, $"{id}_en.jpg"), jpgEn);
 
         var list = LoadIndex();
         var existing = list.FirstOrDefault(p => p.Id == id);
@@ -126,8 +131,8 @@ public sealed class PresetStore
         else list.Add(entry);
         SaveIndex(list);
 
-        var layoutsXml = LayoutXmlCodec.BuildLayoutsManifestXml(list);
-        File.WriteAllText(LayoutsManifestPath, layoutsXml);
+        File.WriteAllText(LayoutsManifestPath, LayoutXmlCodec.BuildLayoutsManifestXml(list, AppLang.Ru));
+        File.WriteAllText(LayoutsManifestEnPath, LayoutXmlCodec.BuildLayoutsManifestXml(list, AppLang.En));
         if (alsoWriteActive)
             File.WriteAllText(ActiveDashHomePath, xml);
 

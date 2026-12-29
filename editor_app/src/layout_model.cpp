@@ -15,7 +15,7 @@ namespace {
 // Exact pixel-verified geometry extracted from dash.xex 2.0.17559.0 XUR8 headers.
 const TemplateDef kTemplates[kMaxTemplates] = {
     {
-        "epix://template6hd.xur", "template6hd", "\xD0\xA1\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB0 4x2", "4x2",
+        "epix://template6hd.xur", "template6hd", "\xD0\xA1\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB0 4x2", "4x2 Grid", "4x2",
         800.0f, 398.0f, 8,
         {
             {1,   0,   0, 197, 197, false}, {2, 201,   0, 197, 197, false},
@@ -26,7 +26,7 @@ const TemplateDef kTemplates[kMaxTemplates] = {
         }
     },
     {
-        "epix://Template1HD.xur", "template1hd", "\xD0\x9A\xD0\xBB\xD0\xB0\xD1\x81\xD1\x81\xD0\xB8\xD0\xBA\xD0\xB0 Metro", "9 \xD0\xBF\xD0\xBB.",
+        "epix://Template1HD.xur", "template1hd", "\xD0\x9A\xD0\xBB\xD0\xB0\xD1\x81\xD1\x81\xD0\xB8\xD0\xBA\xD0\xB0 Metro", "Classic Metro", "9",
         822.0f, 398.0f, 9,
         {
             {1,   0,   0, 174, 130, false}, {2, 178,   0, 466, 264, true},
@@ -37,7 +37,7 @@ const TemplateDef kTemplates[kMaxTemplates] = {
         }
     },
     {
-        "epix://Template17HD.xur", "template17hd", "\xD0\x93\xD0\xB5\xD1\x80\xD0\xBE\xD0\xB9 \xD0\xBF\xD0\xBE \xD1\x86\xD0\xB5\xD0\xBD\xD1\x82\xD1\x80\xD1\x83", "6 \xD0\xBF\xD0\xBB.",
+        "epix://Template17HD.xur", "template17hd", "\xD0\x93\xD0\xB5\xD1\x80\xD0\xBE\xD0\xB9 \xD0\xBF\xD0\xBE \xD1\x86\xD0\xB5\xD0\xBD\xD1\x82\xD1\x80\xD1\x83", "Center Hero", "6",
         777.0f, 398.0f, 6,
         {
             {1,   0,   0, 174, 130, false}, {2, 178,   0, 398, 398, true},
@@ -47,7 +47,7 @@ const TemplateDef kTemplates[kMaxTemplates] = {
         }
     },
     {
-        "epix://Template4HD.xur", "template4hd", "3 \xD1\x81\xD0\xBB\xD0\xB5\xD0\xB2\xD0\xB0 + 2x2", "7 \xD0\xBF\xD0\xBB.",
+        "epix://Template4HD.xur", "template4hd", "3 \xD1\x81\xD0\xBB\xD0\xB5\xD0\xB2\xD0\xB0 + 2x2", "3 Left + 2x2", "7",
         708.0f, 398.0f, 7,
         {
             {1,   0,   0, 174, 130, false}, {2, 178,   0, 263, 197, false},
@@ -57,7 +57,7 @@ const TemplateDef kTemplates[kMaxTemplates] = {
         }
     },
     {
-        "epix://Template16HD.xur", "template16hd", "\xD0\x93\xD0\xB5\xD1\x80\xD0\xBE\xD0\xB9 \xD1\x81\xD0\xBB\xD0\xB5\xD0\xB2\xD0\xB0", "5 \xD0\xBF\xD0\xBB.",
+        "epix://Template16HD.xur", "template16hd", "\xD0\x93\xD0\xB5\xD1\x80\xD0\xBE\xD0\xB9 \xD1\x81\xD0\xBB\xD0\xB5\xD0\xB2\xD0\xB0", "Left Hero", "5",
         800.0f, 398.0f, 5,
         {
             {1,   0,   0, 398, 398, true},  {2, 402,   0, 197, 197, false},
@@ -67,7 +67,7 @@ const TemplateDef kTemplates[kMaxTemplates] = {
         }
     },
     {
-        "epix://TemplateOffline1HD.xur", "templateoffline1hd", "\xD0\x9E\xD1\x84\xD0\xBB\xD0\xB0\xD0\xB9\xD0\xBD-\xD0\xBA\xD0\xBB\xD0\xB0\xD1\x81\xD1\x81\xD0\xB8\xD0\xBA\xD0\xB0", "4 \xD0\xBF\xD0\xBB.",
+        "epix://TemplateOffline1HD.xur", "templateoffline1hd", "\xD0\x9E\xD1\x84\xD0\xBB\xD0\xB0\xD0\xB9\xD0\xBD-\xD0\xBA\xD0\xBB\xD0\xB0\xD1\x81\xD1\x81\xD0\xB8\xD0\xBA\xD0\xB0", "Classic Offline", "4",
         818.0f, 398.0f, 4,
         {
             {1,   0,   0, 174, 130, false}, {2, 178,   0, 640, 398, true},
@@ -150,28 +150,28 @@ const IconDef kIcons[kMaxIcons] = {
 };
 
 const ActionPreset kActions[kMaxActions] = {
-    {"disc",     "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", true, "slot://DiscInTray", "", "", "", "common://ico_64x_installedgame.png", "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "DiscInTray", false},
-    {"games",    "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", false},
-    {"recent",   "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", false, "", "EcNavToURI", "contentlibrary:_SlotCount=10;SortOrder=2;_Launch=true;_Quickplay", "", "common://ico_64x_clock.png", "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", false},
-    {"apps",     "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", false, "", "EcNavToURI", "applibrary:_LibraryType=apps;", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", false},
-    {"store",    "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD Metro360", false, "", "EcNavToLocalEpixManifest", "epix://metro360_store.xml", "", "common://ico_64x_Marketplace.png", "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD", "Store", false},
-    {"layouts",  "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4\xD0\xB0", false, "", "EcNavToLocalEpixManifest", "epix://metro360_layouts.xml", "", "common://ico_64x_changeTheme.png", "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4\xD0\xB0", "Layouts", false},
-    {"editor",   "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0", false, "", "EcLaunchLocalTitle", "hdd1:\\Plugins\\metro360\\editor\\MetroLayoutEditor.xex", "", "common://ico_64x_addEditText.png", "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0", "LayoutEditor", false},
-    {"system",   "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xB0", false, "", "EcNavToSettings", "", "", "common://ico_64x_console.png", "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xB0", "System", true},
-    {"storage",  "\xD0\xA5\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xBB\xD0\xB8\xD1\x89\xD0\xB5", false, "", "EcNavToSceneInApp", "Memory.xzp", "DeviceSelector.xur", "common://ico_64x_AllDevices.png", "\xD0\xA5\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xBB\xD0\xB8\xD1\x89\xD0\xB5", "Storage", true},
-    {"network",  "\xD0\xA1\xD0\xB5\xD1\x82\xD1\x8C", false, "", "EcNavToSceneInApp", "Network.xzp", "NetworkMain.xur", "common://ico_64x_network.png", "\xD0\xA1\xD0\xB5\xD1\x82\xD1\x8C", "Network", true},
-    {"profile",  "\xD0\x9F\xD1\x80\xD0\xBE\xD1\x84\xD0\xB8\xD0\xBB\xD1\x8C", false, "", "EcShowGamerCard", "", "", "common://ico_64x_pic.png", "\xD0\x9F\xD1\x80\xD0\xBE\xD1\x84\xD0\xB8\xD0\xBB\xD1\x8C", "Profile", true},
-    {"prefs",    "\xD0\x9F\xD1\x80\xD0\xB5\xD0\xB4\xD0\xBF\xD0\xBE\xD1\x87\xD1\x82\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", false, "", "EcShowOptionsUI", "", "", "common://ico_64x_SettingsPreferences.png", "\xD0\x9F\xD1\x80\xD0\xB5\xD0\xB4\xD0\xBF\xD0\xBE\xD1\x87\xD1\x82\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Preferences", true},
-    {"family",   "\xD0\xA1\xD0\xB5\xD0\xBC\xD0\xB5\xD0\xB9\xD0\xBD\xD1\x8B\xD0\xB5", false, "", "EcNavToFamilySettings", "", "", "common://ico_64x_family.png", "\xD0\xA1\xD0\xB5\xD0\xBC\xD0\xB5\xD0\xB9\xD0\xBD\xD1\x8B\xD0\xB5", "Family", true},
-    {"video",    "\xD0\x92\xD0\xB8\xD0\xB4\xD0\xB5\xD0\xBE", false, "", "EcNavToVideoLibrary", "", "", "common://ico_64x_video.png", "\xD0\x92\xD0\xB8\xD0\xB4\xD0\xB5\xD0\xBE", "Video", false},
-    {"music",    "\xD0\x9C\xD1\x83\xD0\xB7\xD1\x8B\xD0\xBA\xD0\xB0", false, "", "EcNavToMusicLibrary", "", "", "common://ico_64x_SongFile.png", "\xD0\x9C\xD1\x83\xD0\xB7\xD1\x8B\xD0\xBA\xD0\xB0", "Music", false},
-    {"pictures", "\xD0\x98\xD0\xB7\xD0\xBE\xD0\xB1\xD1\x80\xD0\xB0\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", false, "", "EcNavToPictureLibrary", "", "", "common://ico_64x_pic.png", "\xD0\x98\xD0\xB7\xD0\xBE\xD0\xB1\xD1\x80\xD0\xB0\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Pictures", false},
-    {"xex",      "\xD0\x97\xD0\xB0\xD0\xBF\xD1\x83\xD1\x81\xD0\xBA .xex", false, "", "EcLaunchLocalTitle", "hdd1:\\Utils\\Omni360.xex", "", "common://ico_64x_Manage.png", "Omni360", "LaunchXex", false},
-    {"reload",   "\xD0\x9E\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB4\xD0\xB0\xD1\x88", false, "", "EcLaunchLocalTitle", "@reload", "", "common://ico_64x_changeTheme.png", "\xD0\x9E\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB4\xD0\xB0\xD1\x88", "ReloadDash", false},
-    {"reboot",   "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB7\xD0\xB0\xD0\xB3\xD1\x80\xD1\x83\xD0\xB7\xD0\xBA\xD0\xB0", false, "", "EcLaunchLocalTitle", "@reboot", "", "common://ico_64x_Setting.png", "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB7\xD0\xB0\xD0\xB3\xD1\x80\xD1\x83\xD0\xB7\xD0\xBA\xD0\xB0", "Reboot", false},
-    {"shutdown", "\xD0\x92\xD1\x8B\xD0\xBA\xD0\xBB\xD1\x8E\xD1\x87\xD0\xB8\xD1\x82\xD1\x8C", false, "", "EcShutdownConsole", "", "", "common://ico_64x_TurnOff.png", "\xD0\x92\xD1\x8B\xD0\xBA\xD0\xBB\xD1\x8E\xD1\x87\xD0\xB8\xD1\x82\xD1\x8C", "Turn Off", false},
-    {"back",     "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", false, "", "EcNavBack", "", "", "common://ico_64x_Back.png", "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", "Back", false},
-    {"custom",   "\xD0\xA1\xD0\xB2\xD0\xBE\xD1\x8F \xD0\xBA\xD0\xBE\xD0\xBC\xD0\xB0\xD0\xBD\xD0\xB4\xD0\xB0", false, "", "EcNavToURI", "", "", "common://ico_64x_Question.png", "\xD0\x9F\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB0", "Custom", false},
+    {"disc",     "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", true, "slot://DiscInTray", "", "", "", "common://ico_64x_installedgame.png", "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", "DiscInTray", false},
+    {"games",    "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", "My Games", false},
+    {"recent",   "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", false, "", "EcNavToURI", "contentlibrary:_SlotCount=10;SortOrder=2;_Launch=true;_Quickplay", "", "common://ico_64x_clock.png", "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", "Recent", false},
+    {"apps",     "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", false, "", "EcNavToURI", "applibrary:_LibraryType=apps;", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", "Apps", false},
+    {"store",    "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD Metro360", "Metro360 Store", false, "", "EcNavToLocalEpixManifest", "epix://metro360_store.xml", "", "common://ico_64x_Marketplace.png", "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD", "Store", "Store", false},
+    {"layouts",  "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4\xD0\xB0", "Dashboard Layout", false, "", "EcNavToLocalEpixManifest", "epix://metro360_layouts.xml", "", "common://ico_64x_changeTheme.png", "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4\xD0\xB0", "Dashboard Layout", "Layouts", false},
+    {"editor",   "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0", "Layout Editor", false, "", "EcLaunchLocalTitle", "hdd1:\\Plugins\\metro360\\editor\\MetroLayoutEditor.xex", "", "common://ico_64x_addEditText.png", "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0", "Layout Editor", "LayoutEditor", false},
+    {"system",   "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xB0", "System", false, "", "EcNavToSettings", "", "", "common://ico_64x_console.png", "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xB0", "System", "System", true},
+    {"storage",  "\xD0\xA5\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xBB\xD0\xB8\xD1\x89\xD0\xB5", "Storage", false, "", "EcNavToSceneInApp", "Memory.xzp", "DeviceSelector.xur", "common://ico_64x_AllDevices.png", "\xD0\xA5\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xBB\xD0\xB8\xD1\x89\xD0\xB5", "Storage", "Storage", true},
+    {"network",  "\xD0\xA1\xD0\xB5\xD1\x82\xD1\x8C", "Network", false, "", "EcNavToSceneInApp", "Network.xzp", "NetworkMain.xur", "common://ico_64x_network.png", "\xD0\xA1\xD0\xB5\xD1\x82\xD1\x8C", "Network", "Network", true},
+    {"profile",  "\xD0\x9F\xD1\x80\xD0\xBE\xD1\x84\xD0\xB8\xD0\xBB\xD1\x8C", "Profile", false, "", "EcShowGamerCard", "", "", "common://ico_64x_pic.png", "\xD0\x9F\xD1\x80\xD0\xBE\xD1\x84\xD0\xB8\xD0\xBB\xD1\x8C", "Profile", "Profile", true},
+    {"prefs",    "\xD0\x9F\xD1\x80\xD0\xB5\xD0\xB4\xD0\xBF\xD0\xBE\xD1\x87\xD1\x82\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Preferences", false, "", "EcShowOptionsUI", "", "", "common://ico_64x_SettingsPreferences.png", "\xD0\x9F\xD1\x80\xD0\xB5\xD0\xB4\xD0\xBF\xD0\xBE\xD1\x87\xD1\x82\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Preferences", "Preferences", true},
+    {"family",   "\xD0\xA1\xD0\xB5\xD0\xBC\xD0\xB5\xD0\xB9\xD0\xBD\xD1\x8B\xD0\xB5", "Family", false, "", "EcNavToFamilySettings", "", "", "common://ico_64x_family.png", "\xD0\xA1\xD0\xB5\xD0\xBC\xD0\xB5\xD0\xB9\xD0\xBD\xD1\x8B\xD0\xB5", "Family", "Family", true},
+    {"video",    "\xD0\x92\xD0\xB8\xD0\xB4\xD0\xB5\xD0\xBE", "Video", false, "", "EcNavToVideoLibrary", "", "", "common://ico_64x_video.png", "\xD0\x92\xD0\xB8\xD0\xB4\xD0\xB5\xD0\xBE", "Video", "Video", false},
+    {"music",    "\xD0\x9C\xD1\x83\xD0\xB7\xD1\x8B\xD0\xBA\xD0\xB0", "Music", false, "", "EcNavToMusicLibrary", "", "", "common://ico_64x_SongFile.png", "\xD0\x9C\xD1\x83\xD0\xB7\xD1\x8B\xD0\xBA\xD0\xB0", "Music", "Music", false},
+    {"pictures", "\xD0\x98\xD0\xB7\xD0\xBE\xD0\xB1\xD1\x80\xD0\xB0\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Pictures", false, "", "EcNavToPictureLibrary", "", "", "common://ico_64x_pic.png", "\xD0\x98\xD0\xB7\xD0\xBE\xD0\xB1\xD1\x80\xD0\xB0\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Pictures", "Pictures", false},
+    {"xex",      "\xD0\x97\xD0\xB0\xD0\xBF\xD1\x83\xD1\x81\xD0\xBA .xex", "Launch .xex", false, "", "EcLaunchLocalTitle", "hdd1:\\Utils\\Omni360.xex", "", "common://ico_64x_Manage.png", "Omni360", "Omni360", "LaunchXex", false},
+    {"reload",   "\xD0\x9E\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB4\xD0\xB0\xD1\x88", "Reload Dash", false, "", "EcLaunchLocalTitle", "@reload", "", "common://ico_64x_changeTheme.png", "\xD0\x9E\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB4\xD0\xB0\xD1\x88", "Reload Dash", "ReloadDash", false},
+    {"reboot",   "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB7\xD0\xB0\xD0\xB3\xD1\x80\xD1\x83\xD0\xB7\xD0\xBA\xD0\xB0", "Reboot", false, "", "EcLaunchLocalTitle", "@reboot", "", "common://ico_64x_Setting.png", "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB7\xD0\xB0\xD0\xB3\xD1\x80\xD1\x83\xD0\xB7\xD0\xBA\xD0\xB0", "Reboot", "Reboot", false},
+    {"shutdown", "\xD0\x92\xD1\x8B\xD0\xBA\xD0\xBB\xD1\x8E\xD1\x87\xD0\xB8\xD1\x82\xD1\x8C", "Turn Off", false, "", "EcShutdownConsole", "", "", "common://ico_64x_TurnOff.png", "\xD0\x92\xD1\x8B\xD0\xBA\xD0\xBB\xD1\x8E\xD1\x87\xD0\xB8\xD1\x82\xD1\x8C", "Turn Off", "Turn Off", false},
+    {"back",     "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", "Back", false, "", "EcNavBack", "", "", "common://ico_64x_Back.png", "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", "Back", "Back", false},
+    {"custom",   "\xD0\xA1\xD0\xB2\xD0\xBE\xD1\x8F \xD0\xBA\xD0\xBE\xD0\xBC\xD0\xB0\xD0\xBD\xD0\xB4\xD0\xB0", "Custom Cmd", false, "", "EcNavToURI", "", "", "common://ico_64x_Question.png", "\xD0\x9F\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB0", "Tile", "Custom", false},
 };
 
 static void CopyStr(char* dst, size_t cap, const char* src) {
@@ -386,6 +386,18 @@ static void ScanDirXex(const char* dir_path, int depth, XexEntry* out_list, int*
 
 }  // namespace
 
+bool IsConsoleRussian() {
+    static int cached = -1;
+    if (cached < 0) {
+        cached = (XGetLanguage() == XC_LANGUAGE_RUSSIAN) ? 1 : 0;
+    }
+    return cached != 0;
+}
+
+const char* LocStr(const char* ru, const char* en) {
+    return IsConsoleRussian() ? ru : en;
+}
+
 const TemplateDef* GetTemplates(int* out_count) {
     if (out_count) *out_count = kMaxTemplates;
     return kTemplates;
@@ -429,18 +441,18 @@ const ActionPreset* GetActions(int* out_count) {
 
 const char* ResolveDisplayText(const char* raw) {
     if (!raw || !raw[0]) return "";
-    if (_stricmp(raw, "%EvResStr(IDS_CHANNEL_HOME_VUI_DISPLAY)%") == 0) return "\xD0\xB4\xD0\xBE\xD0\xBC\xD0\xB0\xD1\x88\xD0\xBD\xD1\x8F\xD1\x8F";
-    if (_stricmp(raw, "%EvResStr(IDS_CHANNEL_GAMES_VUI_DISPLAY)%") == 0) return "\xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B";
-    if (_stricmp(raw, "%EvResStr(IDS_CHANNEL_APPS_VUI_DISPLAY)%") == 0) return "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F";
-    if (_stricmp(raw, "%EvResStr(IDS_CHANNEL_SETTINGS_VUI_DISPLAY)%") == 0) return "\xD0\xBD\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB8";
-    if (_stricmp(raw, "%EvResStr(IDS_SLOT_GAMES_COLLECTION_VUI_DISPLAY)%") == 0) return "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B";
-    if (_stricmp(raw, "%EvResStr(IDS_SLOT_APPS_COLLECTION_VUI_DISPLAY)%") == 0) return "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F";
-    if (_stricmp(raw, "%EvResStr(IDS_SLOT_QUICKPLAY_VUI_DISPLAY)%") == 0) return "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5";
-    if (_stricmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_SYSTEM_VUI_DISPLAY)%") == 0) return "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xB0";
-    if (_stricmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_PROFILE_VUI_DISPLAY)%") == 0) return "\xD0\x9F\xD1\x80\xD0\xBE\xD1\x84\xD0\xB8\xD0\xBB\xD1\x8C";
-    if (_stricmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_PREFERENCES_VUI_DISPLAY)%") == 0) return "\xD0\x9F\xD1\x80\xD0\xB5\xD0\xB4\xD0\xBF\xD0\xBE\xD1\x87\xD1\x82\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F";
-    if (_strnicmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_FAMILY_VUI_DISPLAY)", 45) == 0) return "\xD0\xA1\xD0\xB5\xD0\xBC\xD0\xB5\xD0\xB9\xD0\xBD\xD1\x8B\xD0\xB5";
-    if (_stricmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_TURNOFF_VUI_DISPLAY)%") == 0) return "\xD0\x92\xD1\x8B\xD0\xBA\xD0\xBB\xD1\x8E\xD1\x87\xD0\xB8\xD1\x82\xD1\x8C";
+    if (_stricmp(raw, "%EvResStr(IDS_CHANNEL_HOME_VUI_DISPLAY)%") == 0) return LocStr("\xD0\xB4\xD0\xBE\xD0\xBC\xD0\xB0\xD1\x88\xD0\xBD\xD1\x8F\xD1\x8F", "home");
+    if (_stricmp(raw, "%EvResStr(IDS_CHANNEL_GAMES_VUI_DISPLAY)%") == 0) return LocStr("\xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "games");
+    if (_stricmp(raw, "%EvResStr(IDS_CHANNEL_APPS_VUI_DISPLAY)%") == 0) return LocStr("\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "apps");
+    if (_stricmp(raw, "%EvResStr(IDS_CHANNEL_SETTINGS_VUI_DISPLAY)%") == 0) return LocStr("\xD0\xBD\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB8", "settings");
+    if (_stricmp(raw, "%EvResStr(IDS_SLOT_GAMES_COLLECTION_VUI_DISPLAY)%") == 0) return LocStr("\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games");
+    if (_stricmp(raw, "%EvResStr(IDS_SLOT_APPS_COLLECTION_VUI_DISPLAY)%") == 0) return LocStr("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps");
+    if (_stricmp(raw, "%EvResStr(IDS_SLOT_QUICKPLAY_VUI_DISPLAY)%") == 0) return LocStr("\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent");
+    if (_stricmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_SYSTEM_VUI_DISPLAY)%") == 0) return LocStr("\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xB0", "System");
+    if (_stricmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_PROFILE_VUI_DISPLAY)%") == 0) return LocStr("\xD0\x9F\xD1\x80\xD0\xBE\xD1\x84\xD0\xB8\xD0\xBB\xD1\x8C", "Profile");
+    if (_stricmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_PREFERENCES_VUI_DISPLAY)%") == 0) return LocStr("\xD0\x9F\xD1\x80\xD0\xB5\xD0\xB4\xD0\xBF\xD0\xBE\xD1\x87\xD1\x82\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Preferences");
+    if (_strnicmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_FAMILY_VUI_DISPLAY)", 45) == 0) return LocStr("\xD0\xA1\xD0\xB5\xD0\xBC\xD0\xB5\xD0\xB9\xD0\xBD\xD1\x8B\xD0\xB5", "Family");
+    if (_stricmp(raw, "%EvResStr(IDS_SLOT_SETTINGS_TURNOFF_VUI_DISPLAY)%") == 0) return LocStr("\xD0\x92\xD1\x8B\xD0\xBA\xD0\xBB\xD1\x8E\xD1\x87\xD0\xB8\xD1\x82\xD1\x8C", "Turn Off");
     return raw;
 }
 
@@ -449,7 +461,7 @@ void InitDefaultSlot(DashSlot* slot, const ActionPreset* action) {
     slot->enabled = true;
     if (!action) return;
     CopyStr(slot->name, sizeof(slot->name), action->default_name);
-    CopyStr(slot->description, sizeof(slot->description), action->default_desc);
+    CopyStr(slot->description, sizeof(slot->description), LocStr(action->default_desc, action->default_desc_en));
     CopyStr(slot->icon, sizeof(slot->icon), action->icon);
     CopyStr(slot->definition_path, sizeof(slot->definition_path), action->definition_path);
     CopyStr(slot->cmd, sizeof(slot->cmd), action->cmd);
@@ -783,6 +795,30 @@ bool RebuildLayoutsManifest(const PresetInfo* presets, int preset_count) {
     DWORD len = 0;
     bool ok = BuildDashHomeXml(&lm, buf, 65536, &len) && WriteFileAtomic("metro360:\\layouts.xml", buf, len);
     free(buf);
+    if (ok) {
+        // Also write English layouts_en.xml for automatic language switching
+        DashManifest lme = lm;
+        for (int ci = 0; ci < lme.channel_count; ++ci) {
+            _snprintf(lme.channels[ci].description, sizeof(lme.channels[ci].description) - 1,
+                      ci == 0 ? "Layouts" : "Layouts %d", ci + 1);
+            for (int si = 0; si < lme.channels[ci].slot_count; ++si) {
+                DashSlot* sl = &lme.channels[ci].slots[si];
+                if (_stricmp(sl->name, "Back") == 0) CopyStr(sl->description, sizeof(sl->description), "Back");
+                else if (_stricmp(sl->name, "LayoutEditor") == 0) CopyStr(sl->description, sizeof(sl->description), "Layout Editor");
+                else if (_stricmp(sl->name, "grid4x2") == 0) CopyStr(sl->description, sizeof(sl->description), "4x2 Grid");
+                else if (_stricmp(sl->name, "classic_metro") == 0) CopyStr(sl->description, sizeof(sl->description), "Classic Metro");
+                else if (_stricmp(sl->name, "hero_center") == 0) CopyStr(sl->description, sizeof(sl->description), "Center Hero");
+                else if (_stricmp(sl->name, "minimal_hero") == 0) CopyStr(sl->description, sizeof(sl->description), "Minimal");
+            }
+        }
+        char* ebuf = static_cast<char*>(malloc(65536));
+        if (ebuf) {
+            DWORD elen = 0;
+            if (BuildDashHomeXml(&lme, ebuf, 65536, &elen))
+                WriteFileAtomic("metro360:\\layouts_en.xml", ebuf, elen);
+            free(ebuf);
+        }
+    }
     return ok;
 }
 
@@ -802,13 +838,13 @@ int ScanPresets(PresetInfo* out_list, int max_count) {
 
                 // Friendly titles for built-in presets
                 if (_stricmp(out_list[count].id, "grid4x2") == 0)
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), "\xD0\xA1\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB0 4x2");
+                    CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\xA1\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB0 4x2", "4x2 Grid"));
                 else if (_stricmp(out_list[count].id, "classic_metro") == 0)
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), "\xD0\x9A\xD0\xBB\xD0\xB0\xD1\x81\xD1\x81\xD0\xB8\xD0\xBA\xD0\xB0 Metro");
+                    CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x9A\xD0\xBB\xD0\xB0\xD1\x81\xD1\x81\xD0\xB8\xD0\xBA\xD0\xB0 Metro", "Classic Metro"));
                 else if (_stricmp(out_list[count].id, "hero_center") == 0)
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), "\xD0\x93\xD0\xB5\xD1\x80\xD0\xBE\xD0\xB9 \xD0\xBF\xD0\xBE \xD1\x86\xD0\xB5\xD0\xBD\xD1\x82\xD1\x80\xD1\x83");
+                    CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x93\xD0\xB5\xD1\x80\xD0\xBE\xD0\xB9 \xD0\xBF\xD0\xBE \xD1\x86\xD0\xB5\xD0\xBD\xD1\x82\xD1\x80\xD1\x83", "Center Hero"));
                 else if (_stricmp(out_list[count].id, "minimal_hero") == 0)
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), "\xD0\x9C\xD0\xB8\xD0\xBD\xD0\xB8\xD0\xBC\xD0\xB0\xD0\xBB\xD0\xB8\xD0\xB7\xD0\xBC");
+                    CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x9C\xD0\xB8\xD0\xBD\xD0\xB8\xD0\xBC\xD0\xB0\xD0\xBB\xD0\xB8\xD0\xB7\xD0\xBC", "Minimal"));
                 else
                     CopyStr(out_list[count].title, sizeof(out_list[count].title), out_list[count].id);
                 count++;

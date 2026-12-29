@@ -34,13 +34,44 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ApplyLocalization();
         PopulateActionCombo();
         LoadInitialState();
     }
 
+    private void ApplyLocalization()
+    {
+        Title = Loc.T("Metro360 Studio — Редактор макета Xbox 360", "Metro360 Studio — Xbox 360 Layout Editor");
+        BtnLang.Content = Loc.IsRu ? "RU" : "EN";
+        BtnSavePreset.Content = Loc.T("Сохранить пресет", "Save Preset");
+        BtnImportXml.Content = Loc.T("Импорт XML", "Import XML");
+        BtnExportXml.Content = Loc.T("Экспорт XML", "Export XML");
+        BtnExportUsb.Content = Loc.T("На USB", "To USB");
+        BtnDiscover.Content = Loc.T("Найти Xbox", "Find Xbox");
+        BtnPing.Content = Loc.T("Связь", "Ping");
+        BtnPull.Content = Loc.T("Считать", "Pull");
+        BtnApplyReload.Content = Loc.T("Применить + Reload", "Apply + Reload");
+        BtnSyncPresets.Content = Loc.T("Синхр. пресеты", "Sync Presets");
+        StatusText.Text = Loc.T("не подключено", "disconnected");
+        FooterStatus.Text = Loc.T(
+            "Готово • Режим: прямой протокол Metro360 (TCP/UDP 36088, без XBDM)",
+            "Ready • Direct Metro360 protocol (TCP/UDP 36088, no XBDM)");
+    }
+
+    private void OnToggleLangClick(object? sender, RoutedEventArgs e)
+    {
+        Loc.Current = Loc.IsRu ? AppLang.En : AppLang.Ru;
+        ApplyLocalization();
+        PopulateActionCombo();
+        RenderAll();
+        RefreshCardPreview();
+    }
+
     private void PopulateActionCombo()
     {
-        ActionCombo.ItemsSource = Catalog.Actions.Select(a => a.Label).ToList();
+        ActionCombo.ItemsSource = Catalog.Actions
+            .Select(a => Loc.IsRu ? a.Label : Catalog.TranslateToEnglish(a.DefaultDesc) + " (" + (string.IsNullOrEmpty(a.Cmd) ? "DiscInTray" : a.Cmd) + ")")
+            .ToList();
         ActionCombo.SelectedIndex = -1;
     }
 
@@ -486,7 +517,7 @@ public partial class MainWindow : Window
         });
         footer.Children.Add(new TextBlock
         {
-            Text = "Выбрать",
+            Text = Loc.T("Выбрать", "Select"),
             FontSize = 23,
             Foreground = Brushes.White,
             VerticalAlignment = VerticalAlignment.Center,

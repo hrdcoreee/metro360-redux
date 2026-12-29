@@ -225,27 +225,36 @@ public sealed class MetroSyncClient
     public async Task SyncPresetsAsync(string host, PresetStore store, IProgress<string>? progress = null)
     {
         var presets = store.LoadIndex();
-        var layoutsXml = Encoding.UTF8.GetBytes(LayoutXmlCodec.BuildLayoutsManifestXml(presets));
-        progress?.Report("Отправка layouts.xml...");
-        await PutBinaryAsync(host, $"PUT_LAYOUTS {layoutsXml.Length}", layoutsXml);
+        var layoutsRu = Encoding.UTF8.GetBytes(LayoutXmlCodec.BuildLayoutsManifestXml(presets, AppLang.Ru));
+        var layoutsEn = Encoding.UTF8.GetBytes(LayoutXmlCodec.BuildLayoutsManifestXml(presets, AppLang.En));
+        progress?.Report(Loc.T("Отправка layouts.xml...", "Uploading layouts.xml..."));
+        await PutBinaryAsync(host, $"PUT_LAYOUTS {layoutsRu.Length}", layoutsRu);
+        await PutBinaryAsync(host, $"PUT_LAYOUTS_EN {layoutsEn.Length}", layoutsEn);
 
         foreach (var p in presets)
         {
             var xmlPath = Path.Combine(store.LayoutsDir, p.File);
             if (File.Exists(xmlPath))
             {
-                progress?.Report($"Отправка пресета {p.Title}...");
+                progress?.Report(Loc.T($"Отправка пресета {p.Title}...", $"Uploading preset {p.Id}..."));
                 var xbytes = await File.ReadAllBytesAsync(xmlPath);
                 await PutBinaryAsync(host, $"PUT_PRESET {p.File} {xbytes.Length}", xbytes);
             }
             var jpgPath = Path.Combine(store.PreviewsDir, p.Preview);
             if (File.Exists(jpgPath))
             {
-                progress?.Report($"Отправка превью {p.Title}...");
+                progress?.Report(Loc.T($"Отправка превью {p.Title}...", $"Uploading preview {p.Id}..."));
                 var jbytes = await File.ReadAllBytesAsync(jpgPath);
                 await PutBinaryAsync(host, $"PUT_PREVIEW {p.Preview} {jbytes.Length}", jbytes);
             }
+            var enJpgName = $"{p.Id}_en.jpg";
+            var enJpgPath = Path.Combine(store.PreviewsDir, enJpgName);
+            if (File.Exists(enJpgPath))
+            {
+                var ebytes = await File.ReadAllBytesAsync(enJpgPath);
+                await PutBinaryAsync(host, $"PUT_PREVIEW {enJpgName} {ebytes.Length}", ebytes);
+            }
         }
-        progress?.Report($"Синхронизировано пресетов: {presets.Count}");
+        progress?.Report(Loc.T($"Синхронизировано пресетов: {presets.Count}", $"Synced presets: {presets.Count}"));
     }
 }

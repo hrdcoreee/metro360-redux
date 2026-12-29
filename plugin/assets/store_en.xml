@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest>
+    <id>metro360store</id>
+    <defaultchannelid>FEATURED</defaultchannelid>
+
+    <channel>
+        <id>FEATURED</id>
+        <channeldef layouttemplate="epix://template6hd.xur">
+            <description>Featured</description>
+            <slotgroup>
+                <slot>
+                    <name>Back</name>
+                    <description>Back</description>
+                    <deepasset><format>EpixScene</format><path>EsLiveTile</path><param>common://ico_64x_Back.png</param></deepasset>
+                    <onclick><button>A</button><action>EpixCmd</action><cmd>EcNavBack</cmd></onclick>
+                </slot>
+            </slotgroup>
+            <slotgroup>
+                <slot>
+                    <name>Catalog</name>
+                    <description>Catalog (soon)</description>
+                    <deepasset><format>EpixScene</format><path>EsLiveTile</path><param>common://ico_64x_Marketplace.png</param></deepasset>
+                    <metadata><property><name>enabled</name><value>no</value></property></metadata>
+                </slot>
+            </slotgroup>
+        </channeldef>
+    </channel>
+
+    <channel>
+        <id>GAMES</id>
+        <channeldef layouttemplate="epix://template6hd.xur">
+            <description>Games</description>
+            <slotgroup>
+                <slot>
+                    <name>Back</name>
+                    <description>Back</description>
+                    <deepasset><format>EpixScene</format><path>EsLiveTile</path><param>common://ico_64x_Back.png</param></deepasset>
+                    <onclick><button>A</button><action>EpixCmd</action><cmd>EcNavBack</cmd></onclick>
+                </slot>
+            </slotgroup>
+        </channeldef>
+    </channel>
+
+    <channel>
+        <id>HOMEBREW</id>
+        <channeldef layouttemplate="epix://template6hd.xur">
+            <description>Homebrew</description>
+            <slotgroup>
+                <slot>
+                    <name>Back</name>
+                    <description>Back</description>
+                    <deepasset><format>EpixScene</format><path>EsLiveTile</path><param>common://ico_64x_Back.png</param></deepasset>
+                    <onclick><button>A</button><action>EpixCmd</action><cmd>EcNavBack</cmd></onclick>
+                </slot>
+            </slotgroup>
+        </channeldef>
+    </channel>
+</manifest>

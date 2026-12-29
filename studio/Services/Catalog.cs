@@ -118,13 +118,75 @@ public static class Catalog
             ["%EvComResStr(IDS_LIVE_CONNECT_VUI_DISPLAY)%"] = "Xbox Live",
         };
 
-    public static string ResolveDisplayText(string? text)
+    public static string ResolveDisplayText(string? text) => ResolveDisplayText(text, Loc.Current);
+
+    public static string ResolveDisplayText(string? text, AppLang lang)
     {
         if (string.IsNullOrEmpty(text)) return "";
-        if (ResStrings.TryGetValue(text, out var mapped)) return mapped;
+        if (ResStrings.TryGetValue(text, out var mapped))
+            return lang == AppLang.Ru ? mapped : TranslateToEnglish(mapped);
         var m = Regex.Match(text, @"%Ev(?:Com)?ResStr\(([A-Z0-9_]+)\)%?");
         if (m.Success)
             return m.Groups[1].Value.Replace("IDS_", "").Replace("_VUI_DISPLAY", "").Replace('_', ' ');
+        return lang == AppLang.Ru ? TranslateToRussian(text) : TranslateToEnglish(text);
+    }
+
+    private static readonly (string Ru, string En)[] BuiltInTranslations =
+    {
+        ("домашняя", "home"),
+        ("игры", "games"),
+        ("приложения", "apps"),
+        ("видео", "video"),
+        ("настройки", "settings"),
+        ("Мои игры", "My Games"),
+        ("Мои приложения", "My Apps"),
+        ("Недавние", "Recent"),
+        ("Приложения", "Apps"),
+        ("Магазин", "Store"),
+        ("Макет дашборда", "Dashboard Layout"),
+        ("Редактор макета", "Layout Editor"),
+        ("Хранилище", "Storage"),
+        ("Сеть", "Network"),
+        ("Система", "System"),
+        ("Профиль", "Profile"),
+        ("Предпочтения", "Preferences"),
+        ("Семейные настройки", "Family Settings"),
+        ("Семейные", "Family"),
+        ("Перезагрузка", "Reboot"),
+        ("Обновить даш", "Reload Dash"),
+        ("Выключить", "Turn Off"),
+        ("Видео", "Video"),
+        ("Музыка", "Music"),
+        ("Изображения", "Pictures"),
+        ("Установленные", "Installed"),
+        ("Назад", "Back"),
+        ("Диск в приводе", "Disc in Tray"),
+        ("Сетка 4×2", "4×2 Grid"),
+        ("Сетка 4x2", "4×2 Grid"),
+        ("Классика Metro", "Classic Metro"),
+        ("Герой по центру", "Center Hero"),
+        ("3 слева + 2×2", "3 Left + 2×2"),
+        ("Герой слева + 2×2", "Left Hero + 2×2"),
+        ("Офлайн-классика", "Classic Offline"),
+        ("Минимализм", "Minimal"),
+        ("Ровная сетка из 8 быстрых плиток", "Balanced 8-tile quick grid"),
+        ("Большой центр и 8 плиток вокруг", "Large center hero + 8 tiles"),
+        ("Крупный квадрат в центре + 5 плиток", "Square center hero + 5 tiles"),
+        ("Фокус на играх: 1 большой + 4 плитки", "Games-first: 1 hero + 4 tiles"),
+        ("Макеты", "Layouts"),
+    };
+
+    public static string TranslateToEnglish(string text)
+    {
+        foreach (var (ru, en) in BuiltInTranslations)
+            if (string.Equals(text, ru, StringComparison.Ordinal)) return en;
+        return text;
+    }
+
+    public static string TranslateToRussian(string text)
+    {
+        foreach (var (ru, en) in BuiltInTranslations)
+            if (string.Equals(text, en, StringComparison.Ordinal)) return ru;
         return text;
     }
 

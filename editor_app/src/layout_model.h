@@ -23,6 +23,7 @@ struct TemplateDef {
     const char* uri;
     const char* key;
     const char* name;
+    const char* name_en;
     const char* short_label;
     float       container_w;
     float       container_h;
@@ -39,6 +40,7 @@ struct IconDef {
 struct ActionPreset {
     const char* id;
     const char* label;
+    const char* label_en;
     bool        is_definition;
     const char* definition_path;
     const char* cmd;
@@ -46,6 +48,7 @@ struct ActionPreset {
     const char* param2;
     const char* icon;
     const char* default_desc;
+    const char* default_desc_en;
     const char* default_name;
     bool        controller_required;
 };
@@ -91,6 +94,8 @@ struct XexEntry {
     char path[160];
 };
 
+bool               IsConsoleRussian();
+const char*        LocStr(const char* ru, const char* en);
 const TemplateDef* GetTemplates(int* out_count);
 const TemplateDef* FindTemplate(const char* uri_or_key);
 const IconDef*     GetIcons(int* out_count);
