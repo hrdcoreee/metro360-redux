@@ -198,7 +198,7 @@ public static class LayoutXmlCodec
             DefaultChannelId = "LAYOUTS",
         };
 
-        const int chunkSize = 7;
+        const int chunkSize = 6;
         int pageCount = Math.Max(1, (int)Math.Ceiling(presets.Count / (double)chunkSize));
         for (int p = 0; p < pageCount; p++)
         {
@@ -214,6 +214,15 @@ public static class LayoutXmlCodec
                 Description = "Назад",
                 Icon = "common://ico_64x_Back.png",
                 Cmd = "EcNavBack",
+                Enabled = true,
+            });
+            ch.Slots.Add(new DashSlot
+            {
+                Name = "LayoutEditor",
+                Description = "Редактор макета",
+                Icon = "common://ico_64x_addEditText.png",
+                Cmd = "EcLaunchLocalTitle",
+                Param = @"hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex",
                 Enabled = true,
             });
 

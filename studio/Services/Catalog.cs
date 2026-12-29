@@ -260,6 +260,7 @@ public static class Catalog
         new("apps", "Мои приложения", false, "", "EcNavToURI", "applibrary:_LibraryType=apps;", "", "common://ico_64x_Apps.png", "Приложения", "Apps", false),
         new("store", "Магазин Metro360", false, "", "EcNavToLocalEpixManifest", "epix://metro360_store.xml", "", "common://ico_64x_Marketplace.png", "Магазин", "Store", false),
         new("layouts", "Макет дашборда (Переключатель)", false, "", "EcNavToLocalEpixManifest", "epix://metro360_layouts.xml", "", "common://ico_64x_changeTheme.png", "Макет дашборда", "Layouts", false),
+        new("editor", "Редактор макета (на консоли)", false, "", "EcLaunchLocalTitle", @"hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex", "", "common://ico_64x_addEditText.png", "Редактор макета", "LayoutEditor", false),
         new("system", "Системные настройки", false, "", "EcNavToSettings", "", "", "common://ico_64x_console.png", "Система", "System", true),
         new("storage", "Хранилище (Memory.xzp)", false, "", "EcNavToSceneInApp", "Memory.xzp", "DeviceSelector.xur", "common://ico_64x_AllDevices.png", "Хранилище", "Storage", true),
         new("network", "Сеть (Network.xzp)", false, "", "EcNavToSceneInApp", "Network.xzp", "NetworkMain.xur", "common://ico_64x_network.png", "Сеть", "Network", true),

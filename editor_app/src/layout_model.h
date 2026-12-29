@@ -1,0 +1,116 @@
+#pragma once
+
+#include <xtl.h>
+#include <stddef.h>
+
+enum {
+    kMaxChannels     = 8,
+    kMaxSlots        = 12,
+    kMaxTemplates    = 6,
+    kMaxIcons        = 68,
+    kMaxActions      = 22,
+    kMaxPresets      = 28,
+    kMaxXexEntries   = 64,
+};
+
+struct SlotRect {
+    int   index;
+    float x, y, w, h;
+    bool  hero;
+};
+
+struct TemplateDef {
+    const char* uri;
+    const char* key;
+    const char* name;
+    const char* short_label;
+    float       container_w;
+    float       container_h;
+    int         slot_count;
+    SlotRect    slots[9];
+};
+
+struct IconDef {
+    const char* path;
+    const char* label;
+    const char* glyph;
+};
+
+struct ActionPreset {
+    const char* id;
+    const char* label;
+    bool        is_definition;
+    const char* definition_path;
+    const char* cmd;
+    const char* param;
+    const char* param2;
+    const char* icon;
+    const char* default_desc;
+    const char* default_name;
+    bool        controller_required;
+};
+
+struct DashSlot {
+    char name[64];
+    char description[128];
+    char icon[96];
+    char shallow_img[128];
+    char definition_path[96];
+    char cmd[64];
+    char param[192];
+    char param2[128];
+    bool controller_required;
+    bool enabled;
+};
+
+struct DashChannel {
+    char     id[32];
+    char     description[96];
+    char     template_uri[64];
+    char     vui_context[32];
+    int      slot_count;
+    DashSlot slots[kMaxSlots];
+};
+
+struct DashManifest {
+    char        id[32];
+    char        default_channel_id[32];
+    int         channel_count;
+    DashChannel channels[kMaxChannels];
+};
+
+struct PresetInfo {
+    char id[48];
+    char title[96];
+    char file[64];
+    char preview[64];
+};
+
+struct XexEntry {
+    char label[64];
+    char path[160];
+};
+
+const TemplateDef* GetTemplates(int* out_count);
+const TemplateDef* FindTemplate(const char* uri_or_key);
+const IconDef*     GetIcons(int* out_count);
+const char*        GlyphForSlot(const DashSlot* slot);
+const ActionPreset* GetActions(int* out_count);
+const char*        ResolveDisplayText(const char* raw);
+
+void InitDefaultSlot(DashSlot* slot, const ActionPreset* action);
+void InitDefaultManifest(DashManifest* m, const char* home_template);
+
+bool LoadFileToBuffer(const char* path, char** out_buf, DWORD* out_size);
+bool WriteFileAtomic(const char* path, const void* data, DWORD size);
+
+bool ParseDashHomeXml(const char* xml, DashManifest* out_manifest);
+bool BuildDashHomeXml(const DashManifest* m, char* out_buf, size_t out_cap, DWORD* out_len);
+bool RebuildLayoutsManifest(const PresetInfo* presets, int preset_count);
+
+int  ScanPresets(PresetInfo* out_list, int max_count);
+bool SavePresetWithPreview(const char* id, const char* title, const DashManifest* m, bool also_active);
+int  ScanHddXexFiles(XexEntry* out_list, int max_count);
+
+bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path);
+void SanitizeId(const char* in, char* out, size_t out_cap);

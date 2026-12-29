@@ -26,6 +26,23 @@
             </slotgroup>
             <slotgroup>
                 <slot>
+                    <name>LayoutEditor</name>
+                    <description>Редактор макета</description>
+                    <deepasset>
+                        <format>EpixScene</format>
+                        <path>EsLiveTile</path>
+                        <param>common://ico_64x_addEditText.png</param>
+                    </deepasset>
+                    <onclick>
+                        <button>A</button>
+                        <action>EpixCmd</action>
+                        <cmd>EcLaunchLocalTitle</cmd>
+                        <param>hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex</param>
+                    </onclick>
+                </slot>
+            </slotgroup>
+            <slotgroup>
+                <slot>
                     <name>grid4x2</name>
                     <description>Сетка 4×2</description>
                     <shallowimg>epix://metro360_previews/grid4x2.jpg</shallowimg>

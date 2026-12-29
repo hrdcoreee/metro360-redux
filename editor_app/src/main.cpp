@@ -1,0 +1,776 @@
+// MetroLayoutEditor - Native 60 FPS Xbox 360 Metro Dashboard Layout Editor
+//
+// Controls:
+//   D-Pad / LS : Spatial navigate tiles (or modal items)
+//   LB / RB    : Switch channel tab
+//   A          : Edit selected tile (or add tile on empty slot)
+//   X          : Move / Swap mode
+//   Y          : Choose XUR8 grid template (visual diagram picker)
+//   LT         : Tab manager (Add / Rename / Default / Delete)
+//   RT         : Load preset from metro360:\layouts\
+//   START      : Save & Apply menu (Apply -> dash.xex, Save Preset + JPEG, Exit)
+//   BACK       : Quick exit to dash.xex
+
+#include <xtl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#include "kernel_mount.h"
+#include "layout_model.h"
+#include "gfx.h"
+
+namespace {
+
+enum Mode {
+    MODE_CANVAS = 0,
+    MODE_INSPECTOR,
+    MODE_ACTIONS,
+    MODE_ICONS,
+    MODE_XEX,
+    MODE_TEMPLATES,
+    MODE_TABS,
+    MODE_PRESETS,
+    MODE_SAVE_MENU,
+};
+
+enum KbdTarget {
+    KBD_NONE = 0,
+    KBD_TILE_LABEL,
+    KBD_TAB_NAME,
+    KBD_PRESET_NAME,
+};
+
+struct InputState {
+    WORD pressed;
+    bool held_up, held_down, held_left, held_right;
+    bool lt_pressed, rt_pressed;
+    DWORD active_user;
+};
+
+static GfxContext    g_gfx;
+static DashManifest  g_model;
+static int           g_ch_idx       = 0;
+static int           g_slot_idx     = 0;
+static int           g_swap_src     = -1;
+static Mode          g_mode         = MODE_CANVAS;
+static int           g_modal_sel    = 0;
+static float         g_focus_anim[9];
+
+static PresetInfo    g_presets[kMaxPresets];
+static int           g_preset_count = 0;
+static XexEntry      g_xex_list[kMaxXexEntries];
+static int           g_xex_count    = 0;
+
+static char          g_toast[128]   = "";
+static DWORD         g_toast_until  = 0;
+
+// XShowKeyboardUI async state
+static bool          g_kbd_active   = false;
+static KbdTarget     g_kbd_target   = KBD_NONE;
+static XOVERLAPPED   g_kbd_ov;
+static WCHAR         g_kbd_buf[128];
+
+static bool          g_prev_lt      = false;
+static bool          g_prev_rt      = false;
+static WORD          g_prev_btns    = 0;
+static DWORD         g_dir_repeat_at = 0;
+static WORD          g_last_dir      = 0;
+
+static void ShowToast(const char* msg, DWORD ms) {
+    _snprintf(g_toast, sizeof(g_toast) - 1, "%s", msg ? msg : "");
+    g_toast[sizeof(g_toast) - 1] = '\0';
+    g_toast_until = GetTickCount() + ms;
+}
+
+static DashChannel* CurCh() {
+    if (g_model.channel_count <= 0) return NULL;
+    if (g_ch_idx < 0) g_ch_idx = 0;
+    if (g_ch_idx >= g_model.channel_count) g_ch_idx = g_model.channel_count - 1;
+    return &g_model.channels[g_ch_idx];
+}
+
+static void StartKeyboard(KbdTarget target, DWORD user_idx, const char* initial_utf8, LPCWSTR title, LPCWSTR desc) {
+    ZeroMemory(&g_kbd_ov, sizeof(g_kbd_ov));
+    ZeroMemory(g_kbd_buf, sizeof(g_kbd_buf));
+    WCHAR defw[128];
+    ZeroMemory(defw, sizeof(defw));
+    if (initial_utf8 && initial_utf8[0]) {
+        MultiByteToWideChar(CP_UTF8, 0, initial_utf8, -1, defw, 127);
+    }
+    DWORD r = XShowKeyboardUI(user_idx, 0, defw, title, desc, g_kbd_buf, 64, &g_kbd_ov);
+    if (r == ERROR_IO_PENDING) {
+        g_kbd_active = true;
+        g_kbd_target = target;
+    } else {
+        EditorLog("XShowKeyboardUI returned %lu", static_cast<unsigned long>(r));
+        ShowToast("\xD0\x9A\xD0\xBB\xD0\xB0\xD0\xB2\xD0\xB8\xD0\xB0\xD1\x82\xD1\x83\xD1\x80\xD0\xB0 \xD0\xBD\xD0\xB5\xD0\xB4\xD0\xBE\xD1\x81\xD1\x82\xD1\x83\xD0\xBF\xD0\xBD\xD0\xB0", 2000);
+    }
+}
+
+static void PollKeyboard() {
+    if (!g_kbd_active) return;
+    if (!XHasOverlappedIoCompleted(&g_kbd_ov)) return;
+    g_kbd_active = false;
+    DWORD res = XGetOverlappedResult(&g_kbd_ov, NULL, FALSE);
+    if (res == ERROR_SUCCESS && g_kbd_buf[0] != 0) {
+        char utf8[128];
+        ZeroMemory(utf8, sizeof(utf8));
+        WideCharToMultiByte(CP_UTF8, 0, g_kbd_buf, -1, utf8, sizeof(utf8) - 1, NULL, NULL);
+        DashChannel* ch = CurCh();
+        if (g_kbd_target == KBD_TILE_LABEL && ch && g_slot_idx < ch->slot_count) {
+            _snprintf(ch->slots[g_slot_idx].description, sizeof(ch->slots[g_slot_idx].description) - 1, "%s", utf8);
+            ShowToast("\xD0\x9F\xD0\xBE\xD0\xB4\xD0\xBF\xD0\xB8\xD1\x81\xD1\x8C \xD0\xBE\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xB0", 1600);
+        } else if (g_kbd_target == KBD_TAB_NAME && ch) {
+            _snprintf(ch->description, sizeof(ch->description) - 1, "%s", utf8);
+            ShowToast("\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 \xD0\xBF\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xB0", 1600);
+        } else if (g_kbd_target == KBD_PRESET_NAME) {
+            char safe_id[48];
+            SanitizeId(utf8, safe_id, sizeof(safe_id));
+            if (SavePresetWithPreview(safe_id, utf8, &g_model, true)) {
+                ShowToast("\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82 + \xD0\xBF\xD1\x80\xD0\xB5\xD0\xB2\xD1\x8C\xD1\x8E \xD1\x81\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB5\xD0\xBD\xD1\x8B!", 2600);
+                EditorLog("Saved preset '%s' (%s.xml) with JPEG preview", utf8, safe_id);
+            } else {
+                ShowToast("\xD0\x9E\xD1\x88\xD0\xB8\xD0\xB1\xD0\xBA\xD0\xB0 \xD1\x81\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F!", 2600);
+            }
+        }
+    }
+    g_kbd_target = KBD_NONE;
+}
+
+static InputState ReadInput() {
+    InputState in;
+    ZeroMemory(&in, sizeof(in));
+    XINPUT_STATE st;
+    WORD btns = 0;
+    bool found = false;
+    bool lt = false, rt = false;
+    for (DWORD u = 0; u < 4; ++u) {
+        if (XInputGetState(u, &st) == ERROR_SUCCESS) {
+            if (!found) {
+                in.active_user = u;
+                found = true;
+            }
+            btns |= st.Gamepad.wButtons;
+            if (st.Gamepad.sThumbLY > 16000)  btns |= XINPUT_GAMEPAD_DPAD_UP;
+            if (st.Gamepad.sThumbLY < -16000) btns |= XINPUT_GAMEPAD_DPAD_DOWN;
+            if (st.Gamepad.sThumbLX < -16000) btns |= XINPUT_GAMEPAD_DPAD_LEFT;
+            if (st.Gamepad.sThumbLX > 16000)  btns |= XINPUT_GAMEPAD_DPAD_RIGHT;
+            if (st.Gamepad.bLeftTrigger > 140)  lt = true;
+            if (st.Gamepad.bRightTrigger > 140) rt = true;
+        }
+    }
+
+    WORD dir_mask = XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT;
+    WORD cur_dir = btns & dir_mask;
+    WORD fresh = static_cast<WORD>(btns & ~g_prev_btns);
+
+    DWORD now = GetTickCount();
+    if (cur_dir != 0) {
+        if (cur_dir != g_last_dir) {
+            g_last_dir = cur_dir;
+            g_dir_repeat_at = now + 320;
+        } else if (now >= g_dir_repeat_at) {
+            fresh |= cur_dir;
+            g_dir_repeat_at = now + 110;
+        }
+    } else {
+        g_last_dir = 0;
+    }
+
+    in.pressed = fresh;
+    in.lt_pressed = lt && !g_prev_lt;
+    in.rt_pressed = rt && !g_prev_rt;
+    g_prev_btns = btns;
+    g_prev_lt = lt;
+    g_prev_rt = rt;
+    return in;
+}
+
+static int SpatialNav(const TemplateDef* tpl, int cur, int dx, int dy) {
+    if (!tpl || cur < 0 || cur >= tpl->slot_count) return cur;
+    const SlotRect& s0 = tpl->slots[cur];
+    float cx0 = s0.x + s0.w * 0.5f;
+    float cy0 = s0.y + s0.h * 0.5f;
+    int best = cur;
+    float best_score = 1e9f;
+    for (int i = 0; i < tpl->slot_count; ++i) {
+        if (i == cur) continue;
+        const SlotRect& s = tpl->slots[i];
+        float cx = s.x + s.w * 0.5f;
+        float cy = s.y + s.h * 0.5f;
+        float rx = cx - cx0;
+        float ry = cy - cy0;
+        if (dx < 0 && rx >= -10.0f) continue;
+        if (dx > 0 && rx <= 10.0f)  continue;
+        if (dy < 0 && ry >= -10.0f) continue;
+        if (dy > 0 && ry <= 10.0f)  continue;
+        float primary = (dx != 0) ? fabsf(rx) : fabsf(ry);
+        float ortho   = (dx != 0) ? fabsf(ry) : fabsf(rx);
+        float score = primary + ortho * 2.1f;
+        if (score < best_score) {
+            best_score = score;
+            best = i;
+        }
+    }
+    return best;
+}
+
+static void ApplyAndExitToDash() {
+    char* buf = static_cast<char*>(malloc(131072));
+    if (!buf) return;
+    DWORD len = 0;
+    if (BuildDashHomeXml(&g_model, buf, 131072, &len) && WriteFileAtomic("metro360:\\dashhome.xml", buf, len)) {
+        EditorLog("Applied dashhome.xml (%lu B), returning to dash.xex", static_cast<unsigned long>(len));
+    }
+    free(buf);
+    XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+}
+
+static void UpdateLogic(const InputState& in) {
+    if (g_kbd_active) return;
+    DashChannel* ch = CurCh();
+    if (!ch) return;
+    const TemplateDef* tpl = FindTemplate(ch->template_uri);
+
+    if (g_mode == MODE_CANVAS) {
+        if (in.pressed & XINPUT_GAMEPAD_BACK) {
+            XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_START) {
+            g_mode = MODE_SAVE_MENU;
+            g_modal_sel = 0;
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) {
+            g_ch_idx = (g_ch_idx - 1 + g_model.channel_count) % g_model.channel_count;
+            g_slot_idx = 0;
+            g_swap_src = -1;
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) {
+            g_ch_idx = (g_ch_idx + 1) % g_model.channel_count;
+            g_slot_idx = 0;
+            g_swap_src = -1;
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_LEFT)  g_slot_idx = SpatialNav(tpl, g_slot_idx, -1, 0);
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_RIGHT) g_slot_idx = SpatialNav(tpl, g_slot_idx,  1, 0);
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)    g_slot_idx = SpatialNav(tpl, g_slot_idx,  0, -1);
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN)  g_slot_idx = SpatialNav(tpl, g_slot_idx,  0,  1);
+
+        if (in.pressed & XINPUT_GAMEPAD_X) {
+            if (g_slot_idx < ch->slot_count) {
+                if (g_swap_src < 0) {
+                    g_swap_src = g_slot_idx;
+                    ShowToast("\xD0\x92\xD1\x8B\xD0\xB1\xD0\xB5\xD1\x80\xD0\xB8 \xD0\xBC\xD0\xB5\xD1\x81\xD1\x82\xD0\xBE \xD0\xB8 \xD0\xBD\xD0\xB0\xD0\xB6\xD0\xBC\xD0\xB8 A / X", 2600);
+                } else {
+                    DashSlot tmp = ch->slots[g_swap_src];
+                    ch->slots[g_swap_src] = ch->slots[g_slot_idx];
+                    ch->slots[g_slot_idx] = tmp;
+                    g_swap_src = -1;
+                    ShowToast("\xD0\x9F\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB8 \xD0\xBF\xD0\xBE\xD0\xBC\xD0\xB5\xD0\xBD\xD1\x8F\xD0\xBB\xD0\xB8\xD1\x81\xD1\x8C", 1400);
+                }
+            }
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_Y) {
+            g_mode = MODE_TEMPLATES;
+            g_modal_sel = 0;
+            int cnt = 0;
+            const TemplateDef* ts = GetTemplates(&cnt);
+            for (int i = 0; i < cnt; ++i) {
+                if (strcmp(ts[i].key, tpl->key) == 0) g_modal_sel = i;
+            }
+            return;
+        }
+        if (in.lt_pressed) {
+            g_mode = MODE_TABS;
+            g_modal_sel = 0;
+            return;
+        }
+        if (in.rt_pressed) {
+            g_preset_count = ScanPresets(g_presets, kMaxPresets);
+            g_mode = MODE_PRESETS;
+            g_modal_sel = 0;
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_A) {
+            if (g_swap_src >= 0) {
+                if (g_slot_idx < ch->slot_count) {
+                    DashSlot tmp = ch->slots[g_swap_src];
+                    ch->slots[g_swap_src] = ch->slots[g_slot_idx];
+                    ch->slots[g_slot_idx] = tmp;
+                }
+                g_swap_src = -1;
+                ShowToast("\xD0\x9F\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB8 \xD0\xBF\xD0\xBE\xD0\xBC\xD0\xB5\xD0\xBD\xD1\x8F\xD0\xBB\xD0\xB8\xD1\x81\xD1\x8C", 1400);
+            } else if (g_slot_idx < ch->slot_count) {
+                g_mode = MODE_INSPECTOR;
+                g_modal_sel = 0;
+            } else if (ch->slot_count < tpl->slot_count) {
+                int acnt = 0;
+                const ActionPreset* acts = GetActions(&acnt);
+                InitDefaultSlot(&ch->slots[ch->slot_count], &acts[3]);
+                g_slot_idx = ch->slot_count++;
+                g_mode = MODE_INSPECTOR;
+                g_modal_sel = 0;
+            }
+            return;
+        }
+        if ((in.pressed & XINPUT_GAMEPAD_B) && g_swap_src >= 0) {
+            g_swap_src = -1;
+            ShowToast("\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xBC\xD0\xB5\xD1\x89\xD0\xB5\xD0\xBD\xD0\xB8\xD0\xB5 \xD0\xBE\xD1\x82\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB5\xD0\xBD\xD0\xBE", 1200);
+        }
+        return;
+    }
+
+    if (g_mode == MODE_INSPECTOR) {
+        const int item_count = 7;
+        if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_CANVAS; return; }
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)   g_modal_sel = (g_modal_sel - 1 + item_count) % item_count;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_modal_sel = (g_modal_sel + 1) % item_count;
+        if (in.pressed & XINPUT_GAMEPAD_A) {
+            DashSlot* sl = &ch->slots[g_slot_idx];
+            if (g_modal_sel == 0) {
+                StartKeyboard(KBD_TILE_LABEL, in.active_user, sl->description, L"Название плитки", L"Введите текст для плитки");
+            } else if (g_modal_sel == 1) {
+                g_mode = MODE_ACTIONS; g_modal_sel = 0;
+            } else if (g_modal_sel == 2) {
+                g_mode = MODE_ICONS; g_modal_sel = 0;
+            } else if (g_modal_sel == 3) {
+                g_xex_count = ScanHddXexFiles(g_xex_list, kMaxXexEntries);
+                g_mode = MODE_XEX; g_modal_sel = 0;
+            } else if (g_modal_sel == 4) {
+                sl->controller_required = !sl->controller_required;
+            } else if (g_modal_sel == 5) {
+                sl->enabled = !sl->enabled;
+            } else if (g_modal_sel == 6) {
+                for (int i = g_slot_idx; i + 1 < ch->slot_count; ++i) ch->slots[i] = ch->slots[i + 1];
+                ch->slot_count--;
+                if (g_slot_idx >= ch->slot_count && g_slot_idx > 0) g_slot_idx--;
+                g_mode = MODE_CANVAS;
+                ShowToast("\xD0\x9F\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB0 \xD1\x83\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xB0", 1400);
+            }
+        }
+        return;
+    }
+
+    if (g_mode == MODE_ACTIONS) {
+        int cnt = 0;
+        const ActionPreset* acts = GetActions(&cnt);
+        if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_INSPECTOR; g_modal_sel = 1; return; }
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)   g_modal_sel = (g_modal_sel - 1 + cnt) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_modal_sel = (g_modal_sel + 1) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_A) {
+            InitDefaultSlot(&ch->slots[g_slot_idx], &acts[g_modal_sel]);
+            g_mode = MODE_INSPECTOR; g_modal_sel = 1;
+            ShowToast("\xD0\x94\xD0\xB5\xD0\xB9\xD1\x81\xD1\x82\xD0\xB2\xD0\xB8\xD0\xB5 \xD0\xBE\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE", 1400);
+        }
+        return;
+    }
+
+    if (g_mode == MODE_ICONS) {
+        int cnt = 0;
+        const IconDef* icons = GetIcons(&cnt);
+        const int cols = 8;
+        if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_INSPECTOR; g_modal_sel = 2; return; }
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_LEFT)  g_modal_sel = (g_modal_sel - 1 + cnt) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_RIGHT) g_modal_sel = (g_modal_sel + 1) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)    g_modal_sel = (g_modal_sel - cols + cnt) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN)  g_modal_sel = (g_modal_sel + cols) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_A) {
+            _snprintf(ch->slots[g_slot_idx].icon, sizeof(ch->slots[g_slot_idx].icon) - 1, "%s", icons[g_modal_sel].path);
+            ch->slots[g_slot_idx].shallow_img[0] = '\0';
+            g_mode = MODE_INSPECTOR; g_modal_sel = 2;
+            ShowToast("\xD0\x98\xD0\xBA\xD0\xBE\xD0\xBD\xD0\xBA\xD0\xB0 \xD0\xB2\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB0", 1200);
+        }
+        return;
+    }
+
+    if (g_mode == MODE_XEX) {
+        if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_INSPECTOR; g_modal_sel = 3; return; }
+        if (g_xex_count > 0) {
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)   g_modal_sel = (g_modal_sel - 1 + g_xex_count) % g_xex_count;
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_modal_sel = (g_modal_sel + 1) % g_xex_count;
+            if (in.pressed & XINPUT_GAMEPAD_A) {
+                DashSlot* sl = &ch->slots[g_slot_idx];
+                sl->definition_path[0] = '\0';
+                _snprintf(sl->cmd, sizeof(sl->cmd) - 1, "EcLaunchLocalTitle");
+                _snprintf(sl->param, sizeof(sl->param) - 1, "%s", g_xex_list[g_modal_sel].path);
+                _snprintf(sl->description, sizeof(sl->description) - 1, "%s", g_xex_list[g_modal_sel].label);
+                _snprintf(sl->name, sizeof(sl->name) - 1, "%s", g_xex_list[g_modal_sel].label);
+                _snprintf(sl->icon, sizeof(sl->icon) - 1, "common://ico_64x_Manage.png");
+                sl->enabled = true;
+                g_mode = MODE_INSPECTOR; g_modal_sel = 0;
+                ShowToast("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD0\xB5 \xD0\xB2\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD0\xBD\xD0\xBE", 1400);
+            }
+        }
+        return;
+    }
+
+    if (g_mode == MODE_TEMPLATES) {
+        int cnt = 0;
+        const TemplateDef* ts = GetTemplates(&cnt);
+        if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_CANVAS; return; }
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_LEFT)  g_modal_sel = (g_modal_sel - 1 + cnt) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_RIGHT) g_modal_sel = (g_modal_sel + 1) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)    g_modal_sel = (g_modal_sel - 3 + cnt) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN)  g_modal_sel = (g_modal_sel + 3) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_A) {
+            _snprintf(ch->template_uri, sizeof(ch->template_uri) - 1, "%s", ts[g_modal_sel].uri);
+            if (g_slot_idx >= ts[g_modal_sel].slot_count) g_slot_idx = ts[g_modal_sel].slot_count - 1;
+            g_mode = MODE_CANVAS;
+            ShowToast(ts[g_modal_sel].name, 1600);
+        }
+        return;
+    }
+
+    if (g_mode == MODE_TABS) {
+        const int cnt = 4;
+        if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_CANVAS; return; }
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)   g_modal_sel = (g_modal_sel - 1 + cnt) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_modal_sel = (g_modal_sel + 1) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_A) {
+            if (g_modal_sel == 0 && g_model.channel_count < kMaxChannels) {
+                int n = g_model.channel_count++;
+                ZeroMemory(&g_model.channels[n], sizeof(g_model.channels[n]));
+                _snprintf(g_model.channels[n].id, sizeof(g_model.channels[n].id) - 1, "TAB%d", n + 1);
+                _snprintf(g_model.channels[n].description, sizeof(g_model.channels[n].description) - 1, "\xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 %d", n + 1);
+                _snprintf(g_model.channels[n].template_uri, sizeof(g_model.channels[n].template_uri) - 1, "epix://template6hd.xur");
+                g_ch_idx = n; g_slot_idx = 0; g_mode = MODE_CANVAS;
+                ShowToast("\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 \xD0\xB4\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xB0", 1400);
+            } else if (g_modal_sel == 1) {
+                StartKeyboard(KBD_TAB_NAME, in.active_user, ch->description, L"Название вкладки", L"Введите новое имя вкладки");
+                g_mode = MODE_CANVAS;
+            } else if (g_modal_sel == 2) {
+                _snprintf(g_model.default_channel_id, sizeof(g_model.default_channel_id) - 1, "%s", ch->id);
+                g_mode = MODE_CANVAS;
+                ShowToast("\xD0\xA1\xD1\x82\xD0\xB0\xD1\x80\xD1\x82\xD0\xBE\xD0\xB2\xD0\xB0\xD1\x8F \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 \xD0\xBE\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xB0", 1600);
+            } else if (g_modal_sel == 3 && g_model.channel_count > 1) {
+                for (int i = g_ch_idx; i + 1 < g_model.channel_count; ++i) g_model.channels[i] = g_model.channels[i + 1];
+                g_model.channel_count--;
+                if (g_ch_idx >= g_model.channel_count) g_ch_idx = g_model.channel_count - 1;
+                g_slot_idx = 0; g_mode = MODE_CANVAS;
+                ShowToast("\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 \xD1\x83\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xB0", 1400);
+            }
+        }
+        return;
+    }
+
+    if (g_mode == MODE_PRESETS) {
+        if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_CANVAS; return; }
+        if (g_preset_count > 0) {
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)   g_modal_sel = (g_modal_sel - 1 + g_preset_count) % g_preset_count;
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_modal_sel = (g_modal_sel + 1) % g_preset_count;
+            if (in.pressed & XINPUT_GAMEPAD_A) {
+                char path[160];
+                _snprintf(path, sizeof(path) - 1, "metro360:\\layouts\\%s", g_presets[g_modal_sel].file);
+                char* xml = NULL;
+                if (LoadFileToBuffer(path, &xml, NULL)) {
+                    ParseDashHomeXml(xml, &g_model);
+                    free(xml);
+                    g_ch_idx = 0; g_slot_idx = 0; g_mode = MODE_CANVAS;
+                    ShowToast("\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82 \xD0\xB7\xD0\xB0\xD0\xB3\xD1\x80\xD1\x83\xD0\xB6\xD0\xB5\xD0\xBD", 1600);
+                }
+            }
+        }
+        return;
+    }
+
+    if (g_mode == MODE_SAVE_MENU) {
+        const int cnt = 3;
+        if (in.pressed & XINPUT_GAMEPAD_B) { g_mode = MODE_CANVAS; return; }
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)   g_modal_sel = (g_modal_sel - 1 + cnt) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_modal_sel = (g_modal_sel + 1) % cnt;
+        if (in.pressed & XINPUT_GAMEPAD_A) {
+            if (g_modal_sel == 0) {
+                ApplyAndExitToDash();
+            } else if (g_modal_sel == 1) {
+                StartKeyboard(KBD_PRESET_NAME, in.active_user, "my_layout", L"Имя пресета", L"Сохранить в Настройки -> Макет дашборда");
+                g_mode = MODE_CANVAS;
+            } else if (g_modal_sel == 2) {
+                XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+            }
+        }
+    }
+}
+
+static void RenderFrame() {
+    g_gfx.BeginFrame();
+
+    // Authentic Xbox 360 Metro grey vertical gradient backdrop
+    g_gfx.GradV(0, 0, 1280, 300, ARGB(255, 58, 62, 67), ARGB(255, 138, 142, 148), 24);
+    g_gfx.GradV(0, 300, 1280, 260, ARGB(255, 138, 142, 148), ARGB(255, 186, 190, 194), 20);
+    g_gfx.GradV(0, 560, 1280, 160, ARGB(255, 186, 190, 194), ARGB(255, 146, 150, 156), 14);
+
+    // Top-right badge
+    g_gfx.TextUtf8(860, 28, 355, 30, "Metro360 Layout Editor", FONT_18B, ARGB(220, 255, 255, 255), ALIGN_RIGHT, true);
+    DashChannel* ch = CurCh();
+
+    // Top channel tab strip
+    float tx = 110.0f;
+    for (int i = 0; i < g_model.channel_count && i < 6; ++i) {
+        bool act = (i == g_ch_idx);
+        const char* label = g_model.channels[i].description;
+        float tw = static_cast<float>(strlen(label)) * 12.0f + 26.0f;
+        if (tw < 105.0f) tw = 105.0f;
+        if (tw > 220.0f) tw = 220.0f;
+        DWORD col = act ? ARGB(255, 255, 255, 255) : ARGB(170, 240, 244, 248);
+        g_gfx.TextUtf8(tx, 74, tw, 44, label, act ? FONT_32B : FONT_26, col, ALIGN_LEFT, act);
+        if (act) g_gfx.Rect(tx, 118, tw * 0.55f, 3.0f, ARGB(255, 88, 208, 74));
+        tx += tw + 22.0f;
+    }
+
+    // Center live XUR8 tile grid (shifts slightly left when Inspector is open!)
+    if (ch) {
+        const TemplateDef* tpl = FindTemplate(ch->template_uri);
+        float area_w = (g_mode == MODE_INSPECTOR) ? 740.0f : 1040.0f;
+        float area_x = (g_mode == MODE_INSPECTOR) ? 58.0f : 120.0f;
+        float area_h = 416.0f;
+        float sx = area_w / tpl->container_w;
+        float sy = area_h / tpl->container_h;
+        float sc = (sx < sy) ? sx : sy;
+        float gw = tpl->container_w * sc;
+        float gh = tpl->container_h * sc;
+        float gx = area_x + (area_w - gw) * 0.5f;
+        float gy = 166.0f + (area_h - gh) * 0.5f;
+
+        // Draw non-focused tiles first, focused tile last on top
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int i = 0; i < tpl->slot_count; ++i) {
+                bool is_sel = (i == g_slot_idx);
+                if ((pass == 0 && is_sel) || (pass == 1 && !is_sel)) continue;
+
+                float target = is_sel ? 1.0f : 0.0f;
+                g_focus_anim[i] += (target - g_focus_anim[i]) * 0.25f;
+                float expand = g_focus_anim[i] * 8.0f;
+
+                const SlotRect& sr = tpl->slots[i];
+                float x = gx + sr.x * sc - expand;
+                float y = gy + sr.y * sc - expand;
+                float w = sr.w * sc + expand * 2.0f;
+                float h = sr.h * sc + expand * 2.0f;
+
+                if (i < ch->slot_count) {
+                    const DashSlot* sl = &ch->slots[i];
+                    bool is_swap = (i == g_swap_src);
+                    if (is_sel) g_gfx.Rect(x + 6, y + 8, w, h, ARGB(95, 0, 0, 0));
+
+                    DWORD top_c = !sl->enabled ? ARGB(235, 92, 98, 94)
+                                : is_swap      ? ARGB(255, 224, 168, 28)
+                                : is_sel       ? ARGB(255, 48, 196, 40)
+                                               : ARGB(255, 26, 152, 24);
+                    DWORD bot_c = !sl->enabled ? ARGB(235, 64, 70, 66)
+                                : is_swap      ? ARGB(255, 168, 112, 12)
+                                : is_sel       ? ARGB(255, 16, 128, 16)
+                                               : ARGB(255, 16, 112, 16);
+                    g_gfx.GradV(x, y, w, h, top_c, bot_c, is_sel ? 8 : 4);
+                    g_gfx.Rect(x, y, w, 2.0f, is_sel ? ARGB(220, 196, 255, 176) : ARGB(115, 145, 232, 120));
+                    if (is_sel) g_gfx.RectOutline(x, y, w, h, 3.0f, is_swap ? ARGB(255, 255, 232, 110) : ARGB(255, 186, 255, 166));
+
+                    float gsz = ((w < h) ? w : h) * 0.34f;
+                    if (gsz > 76.0f) gsz = 76.0f;
+                    if (gsz < 28.0f) gsz = 28.0f;
+                    g_gfx.Glyph(GlyphForSlot(sl), x + w * 0.5f, y + h * 0.44f, gsz, ARGB(250, 255, 255, 255), bot_c);
+
+                    g_gfx.TextUtf8(x + 12, y + h - 38, w - 24, 30, sl->description,
+                                   (w > 220) ? FONT_21B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, true);
+                } else {
+                    g_gfx.Rect(x, y, w, h, ARGB(is_sel ? 115 : 65, 36, 40, 46));
+                    g_gfx.RectOutline(x, y, w, h, is_sel ? 3.0f : 1.5f, is_sel ? ARGB(255, 186, 255, 166) : ARGB(140, 255, 255, 255));
+                    g_gfx.TextUtf8(x, y, w, h, "+", FONT_32B, ARGB(220, 255, 255, 255), ALIGN_CENTER, true);
+                }
+            }
+        }
+    }
+
+    // Bottom controller hint bar
+    g_gfx.Rect(0, 646, 1280, 74, ARGB(175, 18, 22, 26));
+    if (g_mode == MODE_CANVAS) {
+        g_gfx.ButtonPill(48,  668, "A", "\xD0\x98\xD0\xB7\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 58, 206, 46), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(208, 668, "X", "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xBC\xD0\xB5\xD1\x81\xD1\x82\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 62, 164, 240), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(395, 668, "Y", "\xD0\xA8\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD", ARGB(255, 242, 202, 46), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(545, 668, "LT", "\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB8", ARGB(255, 210, 216, 222), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(700, 668, "RT", "\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82\xD1\x8B", ARGB(255, 210, 216, 222), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(858, 668, "LB/RB", "\xD0\x92\xD0\xBA\xD0\xBB.", ARGB(255, 210, 216, 222), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(1030, 668, "START", "\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 88, 208, 74), ARGB(255, 240, 245, 248));
+    } else {
+        g_gfx.ButtonPill(48, 668, "A", "\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C", ARGB(255, 58, 206, 46), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(220, 668, "B", "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", ARGB(255, 224, 72, 68), ARGB(255, 240, 245, 248));
+    }
+
+    // Slide-in Tile Inspector panel on right
+    if (g_mode == MODE_INSPECTOR && ch && g_slot_idx < ch->slot_count) {
+        DashSlot* sl = &ch->slots[g_slot_idx];
+        g_gfx.Rect(838, 128, 396, 496, ARGB(242, 22, 26, 32));
+        g_gfx.Rect(838, 128, 396, 4, ARGB(255, 16, 124, 16));
+        g_gfx.TextUtf8(862, 146, 348, 32, "\xD0\x9D\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB0 \xD0\xBF\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB8", FONT_21B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+
+        const char* labels[7] = {
+            "\xD0\x9F\xD0\xBE\xD0\xB4\xD0\xBF\xD0\xB8\xD1\x81\xD1\x8C (XShowKeyboardUI)",
+            "\xD0\x94\xD0\xB5\xD0\xB9\xD1\x81\xD1\x82\xD0\xB2\xD0\xB8\xD0\xB5 (22 \xD1\x88\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD\xD0\xB0)",
+            "\xD0\x98\xD0\xBA\xD0\xBE\xD0\xBD\xD0\xBA\xD0\xB0 (68 \xD0\xB2\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB5\xD0\xBD\xD0\xBD\xD1\x8B\xD1\x85)",
+            "\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C .xex \xD1\x81 HDD",
+            sl->controller_required ? "\xD0\x93\xD0\xB5\xD0\xB9\xD0\xBC\xD0\xBF\xD0\xB0\xD0\xB4: \xD0\x94\xD0\x90" : "\xD0\x93\xD0\xB5\xD0\xB9\xD0\xBC\xD0\xBF\xD0\xB0\xD0\xB4: \xD0\x9D\xD0\x95\xD0\xA2",
+            sl->enabled ? "\xD0\xA1\xD0\xBE\xD1\x81\xD1\x82\xD0\xBE\xD1\x8F\xD0\xBD\xD0\xB8\xD0\xB5: \xD0\x90\xD0\x9A\xD0\xA2\xD0\x98\xD0\x92\xD0\x9D\xD0\x90" : "\xD0\xA1\xD0\xBE\xD1\x81\xD1\x82\xD0\xBE\xD1\x8F\xD0\xBD\xD0\xB8\xD0\xB5: \xD0\x9E\xD0\xA2\xD0\x9A\xD0\x9B",
+            "\xD0\xA3\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xB8\xD1\x82\xD1\x8C \xD0\xBF\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD1\x83"
+        };
+        for (int i = 0; i < 7; ++i) {
+            bool act = (i == g_modal_sel);
+            float iy = 198.0f + i * 54.0f;
+            DWORD bg = act ? ((i == 6) ? ARGB(255, 176, 44, 44) : ARGB(255, 22, 138, 22)) : ARGB(255, 34, 40, 48);
+            g_gfx.Rect(858, iy, 356, 44, bg);
+            if (act) g_gfx.RectOutline(858, iy, 356, 44, 2, ARGB(255, 190, 255, 170));
+            g_gfx.TextUtf8(874, iy, 324, 44, labels[i], act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+        }
+    }
+
+    // Center modal overlays for Templates / Actions / Icons / XEX / Tabs / Presets / Save
+    if (g_mode == MODE_TEMPLATES) {
+        g_gfx.Rect(0, 0, 1280, 720, ARGB(145, 0, 0, 0));
+        g_gfx.Rect(200, 136, 880, 456, ARGB(248, 22, 26, 32));
+        g_gfx.Rect(200, 136, 880, 5, ARGB(255, 16, 124, 16));
+        g_gfx.TextUtf8(232, 156, 816, 36, "\xD0\x92\xD1\x8B\xD0\xB1\xD0\xBE\xD1\x80 \xD1\x88\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD\xD0\xB0 \xD1\x81\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB8 (XUR8)", FONT_26B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+
+        int cnt = 0;
+        const TemplateDef* ts = GetTemplates(&cnt);
+        for (int i = 0; i < cnt; ++i) {
+            int col = i % 3, row = i / 3;
+            float bx = 236.0f + col * 276.0f;
+            float by = 212.0f + row * 176.0f;
+            bool act = (i == g_modal_sel);
+            g_gfx.Rect(bx, by, 256, 156, act ? ARGB(255, 28, 62, 26) : ARGB(255, 34, 40, 48));
+            if (act) g_gfx.RectOutline(bx, by, 256, 156, 3, ARGB(255, 96, 226, 82));
+
+            // Miniature template rects
+            float sc = 216.0f / ts[i].container_w;
+            float sy = 96.0f / ts[i].container_h;
+            if (sy < sc) sc = sy;
+            float ox = bx + (256.0f - ts[i].container_w * sc) * 0.5f;
+            float oy = by + 16.0f + (96.0f - ts[i].container_h * sc) * 0.5f;
+            for (int s = 0; s < ts[i].slot_count; ++s) {
+                const SlotRect& sr = ts[i].slots[s];
+                g_gfx.Rect(ox + sr.x * sc, oy + sr.y * sc, sr.w * sc - 1.0f, sr.h * sc - 1.0f,
+                           act ? ARGB(255, 58, 204, 46) : ARGB(255, 20, 128, 20));
+            }
+            g_gfx.TextUtf8(bx + 10, by + 118, 236, 28, ts[i].name, FONT_18B, ARGB(255, 255, 255, 255), ALIGN_CENTER, false);
+        }
+    } else if (g_mode == MODE_ICONS) {
+        g_gfx.Rect(0, 0, 1280, 720, ARGB(155, 0, 0, 0));
+        g_gfx.Rect(190, 96, 900, 520, ARGB(248, 22, 26, 32));
+        g_gfx.Rect(190, 96, 900, 5, ARGB(255, 16, 124, 16));
+        g_gfx.TextUtf8(220, 114, 840, 32, "\xD0\x92\xD1\x8B\xD0\xB1\xD0\xBE\xD1\x80 \xD0\xB8\xD0\xBA\xD0\xBE\xD0\xBD\xD0\xBA\xD0\xB8 (common://ico_64x_*)", FONT_21B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+
+        int cnt = 0;
+        const IconDef* icons = GetIcons(&cnt);
+        int page_row = (g_modal_sel / 8);
+        int start_row = (page_row > 4) ? (page_row - 4) : 0;
+        for (int r = 0; r < 5; ++r) {
+            for (int c = 0; c < 8; ++c) {
+                int idx = (start_row + r) * 8 + c;
+                if (idx >= cnt) break;
+                float bx = 220.0f + c * 105.0f;
+                float by = 160.0f + r * 86.0f;
+                bool act = (idx == g_modal_sel);
+                DWORD bg = act ? ARGB(255, 28, 148, 26) : ARGB(255, 34, 40, 48);
+                g_gfx.Rect(bx, by, 96, 76, bg);
+                if (act) g_gfx.RectOutline(bx, by, 96, 76, 2.5f, ARGB(255, 186, 255, 166));
+                g_gfx.Glyph(icons[idx].glyph, bx + 48, by + 30, 30, ARGB(255, 255, 255, 255), bg);
+                g_gfx.TextUtf8(bx + 4, by + 52, 88, 20, icons[idx].label, FONT_13, ARGB(230, 238, 242, 246), ALIGN_CENTER, false);
+            }
+        }
+    } else if (g_mode == MODE_ACTIONS || g_mode == MODE_XEX || g_mode == MODE_TABS || g_mode == MODE_PRESETS || g_mode == MODE_SAVE_MENU) {
+        g_gfx.Rect(0, 0, 1280, 720, ARGB(150, 0, 0, 0));
+        g_gfx.Rect(300, 118, 680, 486, ARGB(248, 22, 26, 32));
+        g_gfx.Rect(300, 118, 680, 5, ARGB(255, 16, 124, 16));
+
+        const char* title = "";
+        int cnt = 0;
+        if (g_mode == MODE_ACTIONS)   { title = "\xD0\x94\xD0\xB5\xD0\xB9\xD1\x81\xD1\x82\xD0\xB2\xD0\xB8\xD0\xB5 \xD0\xBF\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB8"; GetActions(&cnt); }
+        if (g_mode == MODE_XEX)       { title = "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F .xex \xD0\xBD\xD0\xB0 HDD"; cnt = g_xex_count; }
+        if (g_mode == MODE_TABS)      { title = "\xD0\xA3\xD0\xBF\xD1\x80\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xB8\xD0\xB5 \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0\xD0\xBC\xD0\xB8"; cnt = 4; }
+        if (g_mode == MODE_PRESETS)   { title = "\xD0\x97\xD0\xB0\xD0\xB3\xD1\x80\xD1\x83\xD0\xB7\xD0\xB8\xD1\x82\xD1\x8C \xD0\xBF\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82"; cnt = g_preset_count; }
+        if (g_mode == MODE_SAVE_MENU) { title = "\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB8 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C"; cnt = 3; }
+
+        g_gfx.TextUtf8(330, 138, 620, 34, title, FONT_26B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+
+        const int vis = 8;
+        int start = (g_modal_sel >= vis) ? (g_modal_sel - vis + 1) : 0;
+        const char* tab_items[4] = {
+            "+ \xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD1\x83",
+            "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xB0\xD1\x82\xD1\x8C \xD1\x82\xD0\xB5\xD0\xBA\xD1\x83\xD1\x89\xD1\x83\xD1\x8E",
+            "\xD0\xA1\xD0\xB4\xD0\xB5\xD0\xBB\xD0\xB0\xD1\x82\xD1\x8C \xD1\x81\xD1\x82\xD0\xB0\xD1\x80\xD1\x82\xD0\xBE\xD0\xB2\xD0\xBE\xD0\xB9",
+            "\xD0\xA3\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xB8\xD1\x82\xD1\x8C \xD1\x82\xD0\xB5\xD0\xBA\xD1\x83\xD1\x89\xD1\x83\xD1\x8E"
+        };
+        const char* save_items[3] = {
+            "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB8 \xD0\xB2\xD0\xB5\xD1\x80\xD0\xBD\xD1\x83\xD1\x82\xD1\x8C\xD1\x81\xD1\x8F \xD0\xB2 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4",
+            "\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xBA\xD0\xB0\xD0\xBA \xD0\xBF\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82 (+ JPEG-\xD0\xBF\xD1\x80\xD0\xB5\xD0\xB2\xD1\x8C\xD1\x8E)",
+            "\xD0\x92\xD1\x8B\xD0\xB9\xD1\x82\xD0\xB8 \xD0\xB1\xD0\xB5\xD0\xB7 \xD1\x81\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F"
+        };
+
+        if (cnt == 0) {
+            g_gfx.TextUtf8(330, 220, 620, 40, "\xD0\xA1\xD0\xBF\xD0\xB8\xD1\x81\xD0\xBE\xD0\xBA \xD0\xBF\xD1\x83\xD1\x81\xD1\x82", FONT_21, ARGB(190, 200, 210, 220), ALIGN_CENTER, false);
+        }
+        for (int i = 0; i < vis && (start + i) < cnt; ++i) {
+            int idx = start + i;
+            float iy = 188.0f + i * 48.0f;
+            bool act = (idx == g_modal_sel);
+            const char* txt = "";
+            if (g_mode == MODE_ACTIONS)   { int ac = 0; txt = GetActions(&ac)[idx].label; }
+            if (g_mode == MODE_XEX)       { txt = g_xex_list[idx].label; }
+            if (g_mode == MODE_TABS)      { txt = tab_items[idx]; }
+            if (g_mode == MODE_PRESETS)   { txt = g_presets[idx].title; }
+            if (g_mode == MODE_SAVE_MENU) { txt = save_items[idx]; }
+
+            g_gfx.Rect(326, iy, 628, 42, act ? ARGB(255, 22, 146, 22) : ARGB(255, 34, 40, 48));
+            if (act) g_gfx.RectOutline(326, iy, 628, 42, 2, ARGB(255, 190, 255, 170));
+            g_gfx.TextUtf8(344, iy, 592, 42, txt, act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+        }
+    }
+
+    // Floating status toast
+    if (g_toast[0] && GetTickCount() < g_toast_until) {
+        g_gfx.Rect(420, 22, 440, 42, ARGB(235, 18, 28, 18));
+        g_gfx.RectOutline(420, 22, 440, 42, 2, ARGB(255, 88, 208, 74));
+        g_gfx.TextUtf8(432, 22, 416, 42, g_toast, FONT_18B, ARGB(255, 232, 255, 226), ALIGN_CENTER, false);
+    }
+
+    g_gfx.EndFrame();
+}
+
+}  // namespace
+
+void __cdecl main() {
+    EditorMountAll();
+    DeleteFileA("metro360:\\editor.log");
+    EditorLog("MetroLayoutEditor starting...");
+
+    if (!g_gfx.Init()) {
+        EditorLog("Graphics init failed, returning to dash");
+        XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+        return;
+    }
+
+    char* xml = NULL;
+    DWORD xsz = 0;
+    if (LoadFileToBuffer("metro360:\\dashhome.xml", &xml, &xsz) && ParseDashHomeXml(xml, &g_model)) {
+        EditorLog("Loaded metro360:\\dashhome.xml (%lu B, %d channels)", static_cast<unsigned long>(xsz), g_model.channel_count);
+        free(xml);
+    } else {
+        if (xml) free(xml);
+        EditorLog("Could not load dashhome.xml, using defaults");
+        InitDefaultManifest(&g_model, "epix://template6hd.xur");
+    }
+
+    memset(g_focus_anim, 0, sizeof(g_focus_anim));
+    ShowToast("Metro360 Layout Editor \xD0\xB3\xD0\xBE\xD1\x82\xD0\xBE\xD0\xB2", 2200);
+
+    for (;;) {
+        PollKeyboard();
+        InputState in = ReadInput();
+        UpdateLogic(in);
+        RenderFrame();
+    }
+}
