@@ -1,0 +1,34 @@
+[
+  {
+    "id": "grid4x2",
+    "title": "Сетка 4×2",
+    "subtitle": "Ровная сетка из 8 быстрых плиток",
+    "file": "grid4x2.xml",
+    "preview": "grid4x2.jpg",
+    "builtin": true
+  },
+  {
+    "id": "classic_metro",
+    "title": "Классика Metro",
+    "subtitle": "Большой центр и 8 плиток вокруг",
+    "file": "classic_metro.xml",
+    "preview": "classic_metro.jpg",
+    "builtin": true
+  },
+  {
+    "id": "hero_center",
+    "title": "Герой по центру",
+    "subtitle": "Крупный квадрат в центре + 5 плиток",
+    "file": "hero_center.xml",
+    "preview": "hero_center.jpg",
+    "builtin": true
+  },
+  {
+    "id": "minimal_hero",
+    "title": "Минимализм",
+    "subtitle": "Фокус на играх: 1 большой + 4 плитки",
+    "file": "minimal_hero.xml",
+    "preview": "minimal_hero.jpg",
+    "builtin": true
+  }
+]

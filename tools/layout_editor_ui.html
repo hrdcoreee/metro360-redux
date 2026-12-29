@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Metro360 Redux — Редактор макета Xbox 360</title>
+<style>
+  :root {
+    --bg: #121518;
+    --panel: #191d22;
+    --panel-2: #20252c;
+    --border: #2c333c;
+    --text: #eef2f5;
+    --muted: #98a2ae;
+    --xbox: #107c10;
+    --xbox-hi: #22a120;
+    --xbox-glow: #58d04a;
+    --danger: #c63636;
+    --warn: #d4961a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    overflow: hidden;
+  }
+  button, input, select, textarea {
+    font-family: inherit; font-size: 13px; color: var(--text);
+  }
+  button {
+    cursor: pointer; border: 1px solid var(--border);
+    background: var(--panel-2); border-radius: 3px;
+    padding: 6px 11px; transition: background .12s, border-color .12s, transform .08s;
+  }
+  button:hover { background: #293039; border-color: #3f4a57; }
+  button:active { transform: scale(.98); }
+  button.primary { background: var(--xbox); border-color: var(--xbox-hi); font-weight: 600; }
+  button.primary:hover { background: #149114; }
+  button.danger { background: #3b1d1d; border-color: #6c2d2d; color: #ff9c9c; }
+  button.danger:hover { background: var(--danger); color: #fff; }
+  button.small { padding: 4px 8px; font-size: 12px; }
+
+  input, select, textarea {
+    background: #101316; border: 1px solid var(--border);
+    border-radius: 3px; padding: 6px 8px; width: 100%; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--xbox-glow); }
+
+  /* Layout skeleton */
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  .topbar {
+    height: 52px; flex-shrink: 0;
+    background: #15191d; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    border-top: 3px solid var(--xbox);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px;
+    margin-right: 6px; white-space: nowrap;
+  }
+  .brand-dot {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #7ce368, #107c10 70%);
+    box-shadow: 0 0 10px rgba(88,208,74,.45);
+  }
+  .sep { width: 1px; height: 24px; background: var(--border); margin: 0 2px; }
+  .xbox-box {
+    display: flex; align-items: center; gap: 6px; margin-left: auto;
+  }
+  .xbox-ip { width: 132px; padding: 5px 8px; font-family: Consolas, monospace; font-size: 12px; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 9px; border-radius: 99px; font-size: 11px;
+    background: #22272e; border: 1px solid var(--border); color: var(--muted);
+    white-space: nowrap;
+  }
+  .status-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #667; }
+  .status-pill.ok .dot { background: #58d04a; box-shadow: 0 0 6px #58d04a; }
+  .status-pill.ok { color: #c7f0c2; border-color: #2f5b2d; }
+  .status-pill.err .dot { background: #e05252; }
+  .status-pill.err { color: #ffb3b3; border-color: #6c2d2d; }
+
+  .workspace { flex: 1; display: grid; grid-template-columns: 270px 1fr 330px; min-height: 0; }
+
+  .sidebar {
+    background: var(--panel); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
+  }
+  .inspector {
+    background: var(--panel); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
+    padding: 12px; gap: 12px;
+  }
+  .section { padding: 12px; border-bottom: 1px solid var(--border); }
+  .section-title {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .06em; color: var(--muted); margin-bottom: 8px;
+  }
+
+  /* Presets list */
+  .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .preset-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px;
+    padding: 4px; cursor: pointer; transition: border-color .12s, background .12s;
+    position: relative;
+  }
+  .preset-card:hover { border-color: #4f5e6e; }
+  .preset-card.active { border-color: var(--xbox-glow); background: #1e2d1d; }
+  .preset-card img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 2px; display: block; background: #0e1013; }
+  .preset-card .ptitle { font-size: 11px; font-weight: 600; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .preset-card .pdel {
+    position: absolute; top: 6px; right: 6px; width: 20px; height: 20px;
+    padding: 0; line-height: 18px; text-align: center; font-size: 12px;
+    background: rgba(15,15,15,.82); border: 1px solid #555; color: #ff9c9c;
+    display: none; border-radius: 2px;
+  }
+  .preset-card:hover .pdel { display: block; }
+
+  /* Channels list */
+  .ch-list { display: flex; flex-direction: column; gap: 4px; }
+  .ch-item {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 8px; border-radius: 3px; cursor: pointer;
+    background: var(--panel-2); border: 1px solid transparent;
+  }
+  .ch-item:hover { border-color: #3f4a57; }
+  .ch-item.active { background: #1e2d1d; border-color: var(--xbox-hi); }
+  .ch-item .cname { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ch-item .cbadge { font-size: 10px; color: var(--muted); background: #121518; padding: 1px 5px; border-radius: 2px; }
+  .ch-item .cstar { font-size: 12px; color: #58d04a; }
+
+  /* Template picker */
+  .tpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tpl-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 3px;
+    padding: 6px; cursor: pointer; transition: border-color .12s;
+  }
+  .tpl-card:hover { border-color: #4f5e6e; }
+  .tpl-card.active { border-color: var(--xbox-glow); background: #1e2d1d; }
+  .tpl-mini { position: relative; width: 100%; aspect-ratio: 800 / 398; background: #2d3238; border-radius: 2px; margin-bottom: 4px; }
+  .tpl-mini span { position: absolute; background: #1e8f1d; border-radius: 1px; opacity: .9; }
+  .tpl-card .tname { font-size: 11px; font-weight: 600; }
+  .tpl-card .tshort { font-size: 10px; color: var(--muted); }
+
+  /* Center stage */
+  .stage {
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    padding: 16px 20px; gap: 14px; overflow-y: auto;
+    background: radial-gradient(circle at 50% 0%, #1c2228 0%, #101316 80%);
+  }
+  .stage-header {
+    width: 100%; max-width: 960px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .stage-header h2 { margin: 0; font-size: 14px; font-weight: 600; }
+  .stage-hint { font-size: 12px; color: var(--muted); }
+
+  /* Authentic Xbox 360 16:9 Metro Preview */
+  .xbox-screen {
+    position: relative; width: 100%; max-width: 960px; aspect-ratio: 16 / 9;
+    background: linear-gradient(180deg, #3c4045 0%, #868a90 36%, #bbbfc4 68%, #90949a 100%);
+    border: 2px solid #2b323b; border-radius: 4px;
+    box-shadow: 0 22px 60px rgba(0,0,0,.6);
+    overflow: hidden; user-select: none;
+  }
+  .xbox-tabs {
+    position: absolute; top: 10.5%; left: 10%; right: 6%;
+    display: flex; align-items: baseline; gap: 3.2%;
+  }
+  .xbox-tab {
+    font-size: clamp(14px, 2vw, 26px); font-weight: 300;
+    color: rgba(255,255,255,.65); cursor: pointer;
+    letter-spacing: -.01em; transition: color .12s, transform .12s;
+    text-shadow: 0 1px 4px rgba(0,0,0,.22);
+    white-space: nowrap;
+  }
+  .xbox-tab:hover { color: rgba(255,255,255,.92); }
+  .xbox-tab.active {
+    color: #fff; font-weight: 600;
+    text-shadow: 0 2px 10px rgba(0,0,0,.3);
+  }
+  .xbox-grid-wrap {
+    position: absolute; top: 22.5%; left: 0; right: 0; height: 56%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .xbox-grid {
+    position: relative; height: 100%;
+  }
+  .metro-tile {
+    position: absolute; background: linear-gradient(180deg, #1b9619 0%, #107c10 100%);
+    border-top: 1px solid rgba(145, 232, 120, .55);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; transition: transform .12s, box-shadow .12s, filter .12s;
+    box-shadow: 0 3px 10px rgba(0,0,0,.28);
+    overflow: hidden;
+  }
+  .metro-tile:hover { filter: brightness(1.08); z-index: 4; }
+  .metro-tile.selected {
+    transform: scale(1.045); z-index: 10;
+    box-shadow: 0 0 0 2px #b6ff9e, 0 10px 26px rgba(0,0,0,.5);
+    background: linear-gradient(180deg, #35c22c 0%, #138c12 100%);
+  }
+  .metro-tile.disabled {
+    background: linear-gradient(180deg, #5d665f 0%, #444b46 100%);
+    border-top-color: rgba(200,200,200,.25); opacity: .75;
+  }
+  .metro-tile.empty {
+    background: rgba(50,55,60,.28); border: 2px dashed rgba(255,255,255,.45);
+    box-shadow: none; color: rgba(255,255,255,.8);
+  }
+  .metro-tile.empty:hover { background: rgba(16,124,16,.38); border-color: #b6ff9e; }
+  .metro-tile .tile-icon { width: 32%; height: 32%; max-width: 72px; max-height: 72px; margin-bottom: 10%; opacity: .96; }
+  .metro-tile .tile-label {
+    position: absolute; left: 7%; right: 7%; bottom: 6%;
+    font-size: clamp(9px, 1.1vw, 15px); font-weight: 500; color: #f6faf6;
+    text-shadow: 0 1px 3px rgba(0,0,0,.45);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .metro-tile .tile-num {
+    position: absolute; top: 4px; left: 6px;
+    font-size: 9px; font-weight: 700; color: rgba(255,255,255,.5);
+  }
+  .metro-tile .tile-actions {
+    position: absolute; top: 4px; right: 4px; display: none; gap: 2px;
+  }
+  .metro-tile:hover .tile-actions, .metro-tile.selected .tile-actions { display: flex; }
+  .metro-tile .tile-actions button {
+    padding: 1px 5px; font-size: 10px; background: rgba(0,0,0,.62);
+    border: 1px solid rgba(255,255,255,.3); color: #fff; border-radius: 2px;
+  }
+  .metro-tile .tile-actions button:hover { background: rgba(0,0,0,.9); }
+  .xbox-footer {
+    position: absolute; bottom: 5.5%; left: 7.5%;
+    display: flex; align-items: center; gap: 8px;
+    color: #fff; font-size: clamp(11px, 1.3vw, 16px);
+    text-shadow: 0 1px 4px rgba(0,0,0,.45);
+  }
+  .btn-a {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: linear-gradient(180deg, #88f052, #2aa61e);
+    color: #0e2c0a; font-weight: 800; font-size: 12px;
+    box-shadow: 0 2px 5px rgba(0,0,0,.35);
+  }
+  .xbox-clock {
+    position: absolute; top: 4.5%; right: 6%;
+    color: rgba(255,255,255,.85); font-size: 12px; font-weight: 600;
+    letter-spacing: .04em;
+  }
+
+  /* Settings card preview strip below screen */
+  .card-preview-bar {
+    width: 100%; max-width: 960px;
+    display: flex; align-items: center; gap: 16px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 4px;
+    padding: 10px 14px;
+  }
+  .card-preview-bar img {
+    width: 108px; height: 108px; border-radius: 3px; border: 1px solid #353d47;
+    background: #0d1013; flex-shrink: 0;
+  }
+  .card-preview-meta { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .row > .auto { flex: 0 0 auto; }
+
+  /* Inspector form */
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .field label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .chk { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text); cursor: pointer; }
+  .chk input { width: auto; }
+
+  /* Icon picker grid */
+  .icon-picker {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+    max-height: 220px; overflow-y: auto; padding: 4px;
+    background: #101316; border: 1px solid var(--border); border-radius: 3px;
+  }
+  .icon-opt {
+    aspect-ratio: 1 / 1; padding: 5px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px;
+    background: #191d22; border: 1px solid transparent; border-radius: 2px;
+    cursor: pointer;
+  }
+  .icon-opt:hover { border-color: #4f5e6e; background: #232931; }
+  .icon-opt.active { background: #1c5c19; border-color: var(--xbox-glow); }
+  .icon-opt svg { width: 22px; height: 22px; }
+
+  /* Modal */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,.72);
+    display: none; align-items: center; justify-content: center; z-index: 100;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: min(760px, 92vw); max-height: 86vh;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 4px;
+    display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0,0,0,.65);
+  }
+  .modal-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; font-weight: 700;
+  }
+  .modal-body { padding: 14px 16px; flex: 1; overflow-y: auto; }
+  .modal-body textarea { height: 380px; font-family: Consolas, monospace; font-size: 12px; }
+  .modal-foot {
+    padding: 10px 16px; border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end; gap: 8px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #1b2229; border: 1px solid var(--xbox-glow); color: #e8ffe4;
+    padding: 9px 18px; border-radius: 4px; font-weight: 600;
+    box-shadow: 0 8px 28px rgba(0,0,0,.55);
+    opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 200;
+  }
+  .toast.show { opacity: 1; }
+  .toast.err { border-color: #e05252; color: #ffcccc; background: #2c1515; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP TOOLBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      Metro360 Redux
+    </div>
+    <span class="sep"></span>
+    <button onclick="openSaveModal()" title="Сохранить текущий макет как пресет (с JPEG-превью)">💾 Сохранить пресет</button>
+    <button onclick="openXmlModal()" title="Просмотр, копирование и импорт dashhome.xml">〈/〉 XML</button>
+    <button onclick="downloadXml()" title="Скачать dashhome.xml на ПК">⬇ Экспорт</button>
+    <button onclick="triggerImportXml()" title="Загрузить существующий dashhome.xml">⬆ Импорт</button>
+    <input id="fileImport" type="file" accept=".xml" style="display:none" onchange="handleImportFile(event)" />
+
+    <div class="xbox-box">
+      <input id="xboxHost" class="xbox-ip" type="text" value="192.168.1.138" title="IP-адрес Xbox 360 (XBDM TCP:730)" />
+      <button class="small" onclick="pingXbox()" title="Проверить связь с Xbox 360">Связь</button>
+      <span id="xboxStatus" class="status-pill"><span class="dot"></span><span>не проверено</span></span>
+      <button class="small" onclick="pullFromXbox()" title="Загрузить текущий dashhome.xml с Xbox 360">Считать</button>
+      <button class="primary" onclick="deployActive(false)" title="Атомарно загрузить dashhome.xml на Xbox 360">Применить</button>
+      <button class="small" onclick="deployActive(true)" title="Атомарно загрузить и перезагрузить dash.xex">Применить + Reload</button>
+      <button class="small" onclick="deployPresets()" title="Отправить все пресеты и превью в Настройки → Макет дашборда">Пресеты → Xbox</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar">
+      <div class="section">
+        <div class="section-title">
+          <span>Пресеты (для Xbox Settings)</span>
+          <button class="small" onclick="newBlankPreset()">+ Новый</button>
+        </div>
+        <div id="presetGrid" class="preset-grid"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">
+          <span>Вкладки (каналы)</span>
+          <button class="small" onclick="addChannel()">+ Вкладка</button>
+        </div>
+        <div id="channelList" class="ch-list"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">
+          <span>Настройки вкладки</span>
+          <button class="small danger" onclick="deleteCurrentChannel()">Удалить</button>
+        </div>
+        <div class="field">
+          <label>ID вкладки (латиница)</label>
+          <input id="chId" type="text" oninput="updateChannelMeta('id', this.value)" />
+        </div>
+        <div class="field">
+          <label>Название (отображается сверху)</label>
+          <input id="chDesc" type="text" oninput="updateChannelMeta('description', this.value)" />
+        </div>
+        <label class="chk" style="margin-bottom:10px">
+          <input id="chDefault" type="checkbox" onchange="toggleDefaultChannel(this.checked)" />
+          <span>Стартовая вкладка при входе</span>
+        </label>
+        <div class="section-title" style="margin-top:6px"><span>Шаблон сетки (XUR8)</span></div>
+        <div id="tplGrid" class="tpl-grid"></div>
+      </div>
+    </aside>
+
+    <!-- CENTER STAGE -->
+    <main class="stage">
+      <div class="stage-header">
+        <h2 id="stageTitle">Предпросмотр Xbox 360 (16:9)</h2>
+        <span class="stage-hint">Кликни по плитке для редактирования • Кликни по пустому слоту, чтобы добавить</span>
+      </div>
+
+      <div class="xbox-screen">
+        <div class="xbox-clock">Metro360 • 2.0.17559.0</div>
+        <div id="xboxTabs" class="xbox-tabs"></div>
+        <div class="xbox-grid-wrap">
+          <div id="xboxGrid" class="xbox-grid"></div>
+        </div>
+        <div class="xbox-footer">
+          <span class="btn-a">A</span>
+          <span>Выбрать</span>
+        </div>
+      </div>
+
+      <div class="card-preview-bar">
+        <img id="liveCardImg" alt="Превью карточки" />
+        <div class="card-preview-meta">
+          <div style="font-weight:700">Карточка для «Настройки → Макет дашборда» (512×512 JPEG)</div>
+          <div style="color:var(--muted);font-size:12px">Именно так пресет будет выглядеть прямо на Xbox 360 при выборе макета.</div>
+          <div class="row">
+            <input id="metaTitle" type="text" placeholder="Название пресета" oninput="scheduleCardPreview()" />
+            <input id="metaSub" type="text" placeholder="Короткое описание" oninput="scheduleCardPreview()" />
+            <button class="auto small" onclick="refreshCardPreview()">Обновить превью</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT INSPECTOR -->
+    <aside class="inspector" id="inspectorPanel">
+      <div class="section-title">
+        <span>Инспектор плитки</span>
+        <span id="slotBadge" style="color:var(--xbox-glow)">Слот —</span>
+      </div>
+      <div id="inspectorEmpty" style="color:var(--muted);padding:16px 0">
+        Выбери плитку на экране слева, чтобы изменить её текст, иконку и действие.
+      </div>
+      <div id="inspectorForm" style="display:none">
+        <div class="row" style="margin-bottom:10px">
+          <button class="small" onclick="moveSlot(-1)">← Влево</button>
+          <button class="small" onclick="moveSlot(1)">Вправо →</button>
+          <button class="small danger" onclick="deleteSlot()">Удалить</button>
+        </div>
+
+        <div class="field">
+          <label>Быстрый выбор действия</label>
+          <select id="slotActionPreset" onchange="applyActionPreset(this.value)"></select>
+        </div>
+
+        <div class="field">
+          <label>Подпись на плитке (description)</label>
+          <input id="slotDesc" type="text" oninput="updateSlot('description', this.value)" />
+        </div>
+
+        <div class="field">
+          <label>Внутреннее имя (name)</label>
+          <input id="slotName" type="text" oninput="updateSlot('name', this.value)" />
+        </div>
+
+        <div class="field" id="grpDefPath" style="display:none">
+          <label>definitionpath (встроенный слот)</label>
+          <input id="slotDefPath" type="text" oninput="updateSlot('definitionpath', this.value)" />
+        </div>
+
+        <div id="grpStandard">
+          <div class="field">
+            <label>Команда EpixCmd</label>
+            <input id="slotCmd" type="text" oninput="updateSlot('cmd', this.value)" />
+          </div>
+          <div class="field">
+            <label>Параметр (param)</label>
+            <input id="slotParam" type="text" oninput="updateSlot('param', this.value)" />
+          </div>
+          <div class="field">
+            <label>Параметр 2 (param2, для сцен .xzp)</label>
+            <input id="slotParam2" type="text" oninput="updateSlot('param2', this.value)" />
+          </div>
+          <div class="field">
+            <label>Своя картинка (&lt;shallowimg&gt;, необяз.)</label>
+            <input id="slotShallow" type="text" placeholder="epix://metro360_previews/..." oninput="updateSlot('shallowimg', this.value)" />
+          </div>
+          <div class="row" style="margin-bottom:10px">
+            <label class="chk"><input id="slotCtrl" type="checkbox" onchange="updateSlot('controller_required', this.checked)" /> <span>Нужен геймпад</span></label>
+            <label class="chk"><input id="slotEnabled" type="checkbox" onchange="updateSlot('enabled', this.checked)" /> <span>Активна</span></label>
+          </div>
+
+          <div class="field">
+            <label>Иконка (common://ico_64x_*.png)</label>
+            <input id="iconSearch" type="text" placeholder="Поиск иконки..." oninput="renderIconPicker()" style="margin-bottom:4px" />
+            <div id="iconPicker" class="icon-picker"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- XML MODAL -->
+<div id="xmlModal" class="modal-bg">
+  <div class="modal">
+    <div class="modal-head">
+      <span>dashhome.xml (живой XML)</span>
+      <button class="small" onclick="closeModal('xmlModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <textarea id="xmlText"></textarea>
+    </div>
+    <div class="modal-foot">
+      <button onclick="copyXml()">Копировать</button>
+      <button class="primary" onclick="applyXmlFromModal()">Применить XML в редактор</button>
+    </div>
+  </div>
+</div>
+
+<!-- SAVE PRESET MODAL -->
+<div id="saveModal" class="modal-bg">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-head">
+      <span>Сохранить пресет</span>
+      <button class="small" onclick="closeModal('saveModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>ID файла (латиница, цифры, _)</label>
+        <input id="saveId" type="text" placeholder="my_layout" />
+      </div>
+      <div class="field">
+        <label>Название (будет в Настройки → Макет дашборда)</label>
+        <input id="saveTitle" type="text" placeholder="Мой макет" />
+      </div>
+      <div class="field">
+        <label>Описание</label>
+        <input id="saveSub" type="text" placeholder="Удобный макет под меня" />
+      </div>
+      <label class="chk">
+        <input id="saveActive" type="checkbox" checked />
+        <span>Также обновить plugin/assets/dashhome.xml</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button onclick="closeModal('saveModal')">Отмена</button>
+      <button class="primary" onclick="confirmSavePreset()">Сохранить + создать JPEG-превью</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const GLYPHS = {
+  disc: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  gamepad: '<path fill="currentColor" d="M6.5 7h11c2.5 0 4.5 2 4.5 4.5 0 3.5-1.5 6.5-3.4 6.5-1.2 0-2.1-1.3-3.1-2.5H8.5C7.5 16.7 6.6 18 5.4 18 3.5 18 2 15 2 11.5 2 9 4 7 6.5 7zm1 3.5H6v1.5h1.5v1.5H9V12h1.5v-1.5H9V9H7.5v1.5zm8.5.3a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zm2.5-1.5a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z"/>',
+  bag: '<path fill="currentColor" d="M7 8V6a5 5 0 0 1 10 0v2h3v13H4V8h3zm2 0h6V6a3 3 0 0 0-6 0v2z"/>',
+  clock: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path stroke="currentColor" stroke-width="2.2" fill="none" d="M12 7v5l3.5 2"/>',
+  grid: '<rect x="3" y="3" width="8" height="8" rx="1" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="1" fill="currentColor"/><rect x="3" y="13" width="8" height="8" rx="1" fill="currentColor"/><rect x="13" y="13" width="8" height="8" rx="1" fill="currentColor"/>',
+  console: '<rect x="7" y="2.5" width="10" height="19" rx="2" fill="currentColor"/><circle cx="12" cy="9" r="2.2" fill="#107c10"/>',
+  hdd: '<rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="16.5" cy="12" r="1.5" fill="currentColor"/><path stroke="currentColor" stroke-width="2" d="M6.5 12h6"/>',
+  power: '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 3v8M7 6.5a7.5 7.5 0 1 0 10 0"/>',
+  gear: '<path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 .1-1 7.6 7.6 0 0 0-.1-1l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L14.9 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.9h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13zM12.9 15.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4z"/>',
+  sliders: '<path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="#fff"/><circle cx="15" cy="12" r="2" fill="#fff"/><circle cx="11" cy="17" r="2" fill="#fff"/>',
+  layout: '<rect x="3" y="3" width="8" height="18" rx="1" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="1" fill="currentColor"/><rect x="13" y="13" width="8" height="8" rx="1" fill="currentColor"/>',
+  wifi: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2.5 9a14 14 0 0 1 19 0M6 12.8a9 9 0 0 1 12 0M9.3 16.4a4.5 4.5 0 0 1 5.4 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/>',
+  globe: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path stroke="currentColor" stroke-width="1.8" d="M3 12h18"/>',
+  video: '<rect x="3" y="5" width="13" height="14" rx="2" fill="currentColor"/><path fill="currentColor" d="m17 10 4.5-3v10L17 14z"/>',
+  play: '<path fill="currentColor" d="m7 5 12 7-12 7z"/>',
+  music: '<path fill="currentColor" d="M9 17V6l11-2v11h-2V6.4l-7 1.3V17a3 3 0 1 1-2-2.8V17zm9 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.5" cy="9" r="1.8" fill="currentColor"/><path fill="currentColor" d="m5 17 5-5 3.5 3.5L16 13l3 4z"/>',
+  user: '<circle cx="12" cy="8" r="4" fill="currentColor"/><path fill="currentColor" d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5z"/>',
+  family: '<circle cx="9" cy="8" r="3" fill="currentColor"/><circle cx="16.5" cy="9.5" r="2.3" fill="currentColor"/><path fill="currentColor" d="M3 19c0-3 2.7-5 6-5s6 2 6 5zm12 0c0-2 1.5-3.6 3.5-3.6 1.5 0 2.5 1.2 2.5 3.6z"/>',
+  back: '<path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7M8 12h12"/>',
+  wrench: '<path fill="currentColor" d="M21 6.5a5 5 0 0 1-6.5 4.8L7.2 18.6a2 2 0 1 1-2.8-2.8l7.3-7.3A5 5 0 0 1 16.5 2l-2.6 2.6 2.5 2.5L19 4.5c.8.6 1.5 1.2 2 2z"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.3"/><path stroke="currentColor" stroke-width="2.3" stroke-linecap="round" d="m15.5 15.5 5 5"/>',
+  tv: '<rect x="2.5" y="5" width="19" height="12.5" rx="1.8" fill="none" stroke="currentColor" stroke-width="2.2"/><path stroke="currentColor" stroke-width="2.2" d="M8 20.5h8"/>',
+  star: '<path fill="currentColor" d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.5 9.4l6.6-.9z"/>',
+  lock: '<rect x="5" y="10" width="14" height="10" rx="2" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2.2" d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  shield: '<path fill="currentColor" d="M12 2.5 4 5.8V11c0 5.3 3.4 9.5 8 10.7 4.6-1.2 8-5.4 8-10.7V5.8z"/>',
+  plus: '<path stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M12 5v14M5 12h14"/>',
+  close: '<path stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/>',
+  pin: '<path fill="currentColor" d="M14 3l7 7-2 2-2.5-.8-4.2 4.2.5 3.6-2 2-3.5-3.5L3.5 21 2.8 20.3l3.7-3.8L3 13l2-2 3.6.5 4.2-4.2L12 5z"/>',
+  chat: '<path fill="currentColor" d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/>',
+  list: '<path stroke="currentColor" stroke-width="2.3" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h10"/>',
+  edit: '<path fill="currentColor" d="M3 17.3V21h3.7L17.8 9.9l-3.7-3.7zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z"/>',
+  help: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M11 16h2v2h-2zm1-10a3.5 3.5 0 0 1 3.5 3.5c0 2-2 2.7-2.5 3.5h-2c.3-1.4 2.5-2.1 2.5-3.5a1.5 1.5 0 1 0-3 0h-2A3.5 3.5 0 0 1 12 6z"/>',
+  alert: '<path fill="currentColor" d="M12 3 2 20h20zM11 10h2v4h-2zm0 6h2v2h-2z"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1" fill="currentColor"/><rect x="4" y="13" width="16" height="8" rx="1" fill="currentColor"/>',
+  sensor: '<rect x="2" y="9" width="20" height="6" rx="2" fill="currentColor"/><circle cx="8" cy="12" r="1.4" fill="#107c10"/><circle cx="12" cy="12" r="1.8" fill="#107c10"/><circle cx="16" cy="12" r="1.4" fill="#107c10"/>',
+  pc: '<rect x="3" y="4" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" d="M2 19h20"/>',
+  spark: '<path fill="currentColor" d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/>',
+  ban: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path stroke="currentColor" stroke-width="2.2" d="M5.5 5.5l13 13"/>',
+};
+
+let CATALOG = null;
+let PRESETS = [];
+let STATE = {
+  presetId: "grid4x2",
+  title: "Сетка 4×2",
+  subtitle: "Ровная сетка из 8 быстрых плиток",
+  model: null,
+  activeChannelIdx: 0,
+  selectedSlotIdx: 0,
+};
+let cardPreviewTimer = null;
+
+function svgForGlyph(g, cls="") {
+  const path = GLYPHS[g] || GLYPHS.grid;
+  return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+}
+function glyphForSlot(slot) {
+  if ((slot.definitionpath || "").toLowerCase().includes("discintray")) return "disc";
+  const key = (slot.icon || "").toLowerCase();
+  const ic = (CATALOG.icons || []).find(i => i.path.toLowerCase() === key);
+  return ic ? ic.glyph : "grid";
+}
+function resolveText(s) {
+  if (!s) return "";
+  return (CATALOG && CATALOG.res_strings && CATALOG.res_strings[s]) ? CATALOG.res_strings[s] : s;
+}
+function getTemplate(uri) {
+  const raw = (uri || "").toLowerCase().replace(/^epix:\/\//, "").replace(/\.xur$/, "");
+  return CATALOG.templates.find(t => t.key === raw) || CATALOG.templates[0];
+}
+function toast(msg, isErr=false) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.className = "toast show" + (isErr ? " err" : "");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+async function api(url, method="GET", body=null) {
+  const opts = { method, headers: {} };
+  if (body !== null) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function init() {
+  CATALOG = await api("/api/catalog");
+  document.getElementById("xboxHost").value = CATALOG.default_xbox_host || "192.168.1.138";
+  const actSel = document.getElementById("slotActionPreset");
+  actSel.innerHTML = `<option value="">— Выбрать шаблон действия —</option>` +
+    CATALOG.actions.map(a => `<option value="${a.id}">${a.label}</option>`).join("");
+
+  await reloadPresets();
+  if (PRESETS.length > 0) {
+    await loadPreset(PRESETS[0].id);
+  } else {
+    newBlankPreset();
+  }
+}
+
+async function reloadPresets() {
+  const data = await api("/api/presets");
+  PRESETS = data.presets || [];
+  const grid = document.getElementById("presetGrid");
+  grid.innerHTML = PRESETS.map(p => `
+    <div class="preset-card ${p.id === STATE.presetId ? 'active' : ''}" onclick="loadPreset('${p.id}')">
+      <img src="${p.thumb || ''}" alt="${p.title}" />
+      <div class="ptitle" title="${p.title}">${p.title}</div>
+      ${PRESETS.length > 1 ? `<button class="pdel" title="Удалить пресет" onclick="event.stopPropagation(); deletePreset('${p.id}')">×</button>` : ''}
+    </div>
+  `).join("");
+}
+
+async function loadPreset(pid) {
+  const data = await api(`/api/preset/${encodeURIComponent(pid)}`);
+  STATE.presetId = data.preset.id;
+  STATE.title = data.preset.title || data.preset.id;
+  STATE.subtitle = data.preset.subtitle || "";
+  STATE.model = data.model;
+  STATE.activeChannelIdx = 0;
+  STATE.selectedSlotIdx = 0;
+  document.getElementById("metaTitle").value = STATE.title;
+  document.getElementById("metaSub").value = STATE.subtitle;
+  renderAll();
+  reloadPresets();
+  refreshCardPreview();
+}
+
+function newBlankPreset() {
+  STATE.presetId = "custom_" + Math.floor(Math.random()*900+100);
+  STATE.title = "Новый макет";
+  STATE.subtitle = "Пользовательская сетка";
+  STATE.model = {
+    id: "nuihub",
+    defaultchannelid: "HOME",
+    channels: [
+      { id: "HOME", description: "домашняя", template: "epix://template6hd.xur", vui_context: "", slots: [
+        { name: "DiscInTray", description: "Диск в приводе", icon: "common://ico_64x_installedgame.png", definitionpath: "slot://DiscInTray", cmd: "", param: "", param2: "", shallowimg: "", controller_required: false, enabled: true },
+        { name: "My Games", description: "Мои игры", icon: "common://ico_64x_controller.png", definitionpath: "", cmd: "EcNavToURI", param: "gameslibrary:_RootTitle=%slot_description%;", param2: "", shallowimg: "", controller_required: false, enabled: true },
+      ]},
+      { id: "SETTINGS", description: "настройки", template: "epix://template6hd.xur", vui_context: "", slots: [
+        { name: "System", description: "Система", icon: "common://ico_64x_console.png", definitionpath: "", cmd: "EcNavToSettings", param: "", param2: "", shallowimg: "", controller_required: true, enabled: true },
+        { name: "Layouts", description: "Макет дашборда", icon: "common://ico_64x_changeTheme.png", definitionpath: "", cmd: "EcNavToLocalEpixManifest", param: "metro360_layouts.xml", param2: "", shallowimg: "", controller_required: false, enabled: true },
+      ]},
+    ]
+  };
+  STATE.activeChannelIdx = 0;
+  STATE.selectedSlotIdx = 0;
+  document.getElementById("metaTitle").value = STATE.title;
+  document.getElementById("metaSub").value = STATE.subtitle;
+  renderAll();
+  refreshCardPreview();
+}
+
+function curChannel() {
+  if (!STATE.model || !STATE.model.channels.length) return null;
+  STATE.activeChannelIdx = Math.max(0, Math.min(STATE.activeChannelIdx, STATE.model.channels.length - 1));
+  return STATE.model.channels[STATE.activeChannelIdx];
+}
+
+function renderAll() {
+  renderChannelList();
+  renderTemplatePicker();
+  renderPreviewScreen();
+  renderInspector();
+}
+
+function renderChannelList() {
+  const chs = STATE.model ? STATE.model.channels : [];
+  const defId = (STATE.model?.defaultchannelid || "").toUpperCase();
+  document.getElementById("channelList").innerHTML = chs.map((c, i) => `
+    <div class="ch-item ${i === STATE.activeChannelIdx ? 'active' : ''}" onclick="selectChannel(${i})">
+      <span class="cstar" title="Стартовая вкладка">${c.id.toUpperCase() === defId ? '★' : ''}</span>
+      <span class="cname">${resolveText(c.description || c.id)}</span>
+      <span class="cbadge">${c.slots.length}/${getTemplate(c.template).slots.length}</span>
+    </div>
+  `).join("");
+
+  const ch = curChannel();
+  if (ch) {
+    document.getElementById("chId").value = ch.id;
+    document.getElementById("chDesc").value = resolveText(ch.description || ch.id);
+    document.getElementById("chDefault").checked = ch.id.toUpperCase() === defId;
+  }
+}
+
+function renderTemplatePicker() {
+  const ch = curChannel();
+  const curKey = ch ? getTemplate(ch.template).key : "";
+  document.getElementById("tplGrid").innerHTML = CATALOG.templates.map(t => {
+    const rects = t.slots.map(s => {
+      const l = (s.x / t.container_w * 100).toFixed(1);
+      const tp = (s.y / t.container_h * 100).toFixed(1);
+      const w = (s.w / t.container_w * 100).toFixed(1);
+      const h = (s.h / t.container_h * 100).toFixed(1);
+      return `<span style="left:${l}%;top:${tp}%;width:${w}%;height:${h}%"></span>`;
+    }).join("");
+    return `
+      <div class="tpl-card ${t.key === curKey ? 'active' : ''}" onclick="setChannelTemplate('${t.uri}')" title="${t.description}">
+        <div class="tpl-mini">${rects}</div>
+        <div class="tname">${t.name}</div>
+        <div class="tshort">${t.short}</div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderPreviewScreen() {
+  const chs = STATE.model ? STATE.model.channels : [];
+  const tabsEl = document.getElementById("xboxTabs");
+  tabsEl.innerHTML = chs.map((c, i) => `
+    <div class="xbox-tab ${i === STATE.activeChannelIdx ? 'active' : ''}" onclick="selectChannel(${i})">
+      ${resolveText(c.description || c.id)}
+    </div>
+  `).join("");
+
+  const ch = curChannel();
+  const gridEl = document.getElementById("xboxGrid");
+  if (!ch) { gridEl.innerHTML = ""; return; }
+  const tpl = getTemplate(ch.template);
+  gridEl.style.aspectRatio = `${tpl.container_w} / ${tpl.container_h}`;
+  document.getElementById("stageTitle").textContent =
+    `Предпросмотр: ${resolveText(ch.description || ch.id)} — ${tpl.name} (${ch.slots.length}/${tpl.slots.length})`;
+
+  let html = "";
+  tpl.slots.forEach((rect, idx) => {
+    const l = (rect.x / tpl.container_w * 100).toFixed(3);
+    const tp = (rect.y / tpl.container_h * 100).toFixed(3);
+    const w = (rect.w / tpl.container_w * 100).toFixed(3);
+    const h = (rect.h / tpl.container_h * 100).toFixed(3);
+    const sl = ch.slots[idx];
+
+    if (sl) {
+      const sel = idx === STATE.selectedSlotIdx ? "selected" : "";
+      const dis = sl.enabled === false ? "disabled" : "";
+      const label = resolveText(sl.description || sl.name || "");
+      const iconHtml = sl.shallowimg && !sl.shallowimg.startsWith("epix://")
+        ? `<img src="${sl.shallowimg}" style="max-width:60%;max-height:60%"/>`
+        : svgForGlyph(glyphForSlot(sl), "tile-icon");
+      html += `
+        <div class="metro-tile ${sel} ${dis}" style="left:${l}%;top:${tp}%;width:${w}%;height:${h}%"
+             onclick="selectSlot(${idx})">
+          <span class="tile-num">${idx + 1}</span>
+          <div class="tile-actions">
+            <button onclick="event.stopPropagation(); selectSlot(${idx}); moveSlot(-1)" title="Влево">←</button>
+            <button onclick="event.stopPropagation(); selectSlot(${idx}); moveSlot(1)" title="Вправо">→</button>
+            <button onclick="event.stopPropagation(); selectSlot(${idx}); deleteSlot()" title="Удалить">×</button>
+          </div>
+          ${iconHtml}
+          <div class="tile-label">${label}</div>
+        </div>
+      `;
+    } else {
+      html += `
+        <div class="metro-tile empty" style="left:${l}%;top:${tp}%;width:${w}%;height:${h}%"
+             onclick="addTileAtSlot(${idx})" title="Добавить плитку">
+          <div style="font-size:22px;line-height:1">+</div>
+          <div style="font-size:10px;opacity:.85">Слот ${idx + 1}</div>
+        </div>
+      `;
+    }
+  });
+  gridEl.innerHTML = html;
+}
+
+function renderInspector() {
+  const ch = curChannel();
+  const sl = ch && ch.slots[STATE.selectedSlotIdx];
+  const badge = document.getElementById("slotBadge");
+  const empty = document.getElementById("inspectorEmpty");
+  const form = document.getElementById("inspectorForm");
+
+  if (!sl) {
+    badge.textContent = "Слот —";
+    empty.style.display = "block";
+    form.style.display = "none";
+    return;
+  }
+
+  badge.textContent = `Слот ${STATE.selectedSlotIdx + 1} / ${getTemplate(ch.template).slots.length}`;
+  empty.style.display = "none";
+  form.style.display = "block";
+
+  document.getElementById("slotActionPreset").value = "";
+  document.getElementById("slotDesc").value = resolveText(sl.description || "");
+  document.getElementById("slotName").value = sl.name || "";
+
+  const isDef = !!(sl.definitionpath && sl.definitionpath.trim());
+  document.getElementById("grpDefPath").style.display = isDef ? "block" : "none";
+  document.getElementById("grpStandard").style.display = isDef ? "none" : "block";
+  document.getElementById("slotDefPath").value = sl.definitionpath || "";
+
+  document.getElementById("slotCmd").value = sl.cmd || "";
+  document.getElementById("slotParam").value = sl.param || "";
+  document.getElementById("slotParam2").value = sl.param2 || "";
+  document.getElementById("slotShallow").value = sl.shallowimg || "";
+  document.getElementById("slotCtrl").checked = !!sl.controller_required;
+  document.getElementById("slotEnabled").checked = sl.enabled !== false;
+
+  renderIconPicker();
+}
+
+function renderIconPicker() {
+  const ch = curChannel();
+  const sl = ch && ch.slots[STATE.selectedSlotIdx];
+  const q = (document.getElementById("iconSearch").value || "").toLowerCase().trim();
+  const curIcon = (sl?.icon || "").toLowerCase();
+  const items = CATALOG.icons.filter(ic =>
+    !q || ic.label.toLowerCase().includes(q) || ic.path.toLowerCase().includes(q) || ic.cat.toLowerCase().includes(q)
+  );
+  document.getElementById("iconPicker").innerHTML = items.map(ic => `
+    <div class="icon-opt ${ic.path.toLowerCase() === curIcon ? 'active' : ''}"
+         title="${ic.label} (${ic.path})"
+         onclick="pickIcon('${ic.path}')">
+      ${svgForGlyph(ic.glyph)}
+    </div>
+  `).join("");
+}
+
+function selectChannel(i) {
+  STATE.activeChannelIdx = i;
+  STATE.selectedSlotIdx = 0;
+  renderAll();
+}
+function selectSlot(i) {
+  STATE.selectedSlotIdx = i;
+  renderPreviewScreen();
+  renderInspector();
+}
+function setChannelTemplate(uri) {
+  const ch = curChannel();
+  if (!ch) return;
+  ch.template = uri;
+  const max = getTemplate(uri).slots.length;
+  if (STATE.selectedSlotIdx >= ch.slots.length) STATE.selectedSlotIdx = Math.max(0, Math.min(ch.slots.length - 1, max - 1));
+  renderAll();
+  scheduleCardPreview();
+}
+function updateChannelMeta(field, val) {
+  const ch = curChannel();
+  if (!ch) return;
+  const oldId = ch.id;
+  ch[field] = val;
+  if (field === "id" && STATE.model.defaultchannelid === oldId) {
+    STATE.model.defaultchannelid = val;
+  }
+  renderChannelList();
+  renderPreviewScreen();
+  scheduleCardPreview();
+}
+function toggleDefaultChannel(checked) {
+  const ch = curChannel();
+  if (!ch || !checked) return;
+  STATE.model.defaultchannelid = ch.id;
+  renderChannelList();
+  scheduleCardPreview();
+}
+function addChannel() {
+  const n = STATE.model.channels.length + 1;
+  STATE.model.channels.push({
+    id: `TAB${n}`, description: `вкладка ${n}`, template: "epix://template6hd.xur", vui_context: "", slots: []
+  });
+  STATE.activeChannelIdx = STATE.model.channels.length - 1;
+  STATE.selectedSlotIdx = 0;
+  renderAll();
+  scheduleCardPreview();
+}
+function deleteCurrentChannel() {
+  if (STATE.model.channels.length <= 1) return toast("Нужна хотя бы одна вкладка", true);
+  STATE.model.channels.splice(STATE.activeChannelIdx, 1);
+  STATE.activeChannelIdx = Math.max(0, STATE.activeChannelIdx - 1);
+  STATE.selectedSlotIdx = 0;
+  STATE.model.defaultchannelid = STATE.model.channels[0].id;
+  renderAll();
+  scheduleCardPreview();
+}
+function addTileAtSlot() {
+  const ch = curChannel();
+  if (!ch) return;
+  const max = getTemplate(ch.template).slots.length;
+  if (ch.slots.length >= max) return;
+  ch.slots.push({
+    name: "Tile", description: "Новая плитка", icon: "common://ico_64x_Apps.png",
+    shallowimg: "", definitionpath: "", cmd: "EcNavToURI", param: "applibrary:_LibraryType=apps;",
+    param2: "", controller_required: false, enabled: true
+  });
+  STATE.selectedSlotIdx = ch.slots.length - 1;
+  renderAll();
+  scheduleCardPreview();
+}
+function updateSlot(field, val) {
+  const ch = curChannel();
+  const sl = ch && ch.slots[STATE.selectedSlotIdx];
+  if (!sl) return;
+  sl[field] = val;
+  renderPreviewScreen();
+  scheduleCardPreview();
+}
+function pickIcon(path) {
+  const ch = curChannel();
+  const sl = ch && ch.slots[STATE.selectedSlotIdx];
+  if (!sl) return;
+  sl.icon = path;
+  sl.shallowimg = "";
+  renderPreviewScreen();
+  renderInspector();
+  scheduleCardPreview();
+}
+function moveSlot(delta) {
+  const ch = curChannel();
+  if (!ch) return;
+  const i = STATE.selectedSlotIdx;
+  const j = i + delta;
+  if (j < 0 || j >= ch.slots.length) return;
+  [ch.slots[i], ch.slots[j]] = [ch.slots[j], ch.slots[i]];
+  STATE.selectedSlotIdx = j;
+  renderPreviewScreen();
+  renderInspector();
+  scheduleCardPreview();
+}
+function deleteSlot() {
+  const ch = curChannel();
+  if (!ch || !ch.slots[STATE.selectedSlotIdx]) return;
+  ch.slots.splice(STATE.selectedSlotIdx, 1);
+  STATE.selectedSlotIdx = Math.max(0, Math.min(STATE.selectedSlotIdx, ch.slots.length - 1));
+  renderAll();
+  scheduleCardPreview();
+}
+function applyActionPreset(id) {
+  if (!id) return;
+  const p = CATALOG.actions.find(a => a.id === id);
+  const ch = curChannel();
+  const sl = ch && ch.slots[STATE.selectedSlotIdx];
+  if (!p || !sl) return;
+  if (p.kind === "definition") {
+    sl.definitionpath = p.definitionpath;
+    sl.name = "DiscInTray";
+    sl.description = "Диск в приводе";
+    sl.cmd = ""; sl.param = ""; sl.param2 = "";
+  } else {
+    sl.definitionpath = "";
+    sl.cmd = p.cmd || "";
+    sl.param = p.param || "";
+    sl.param2 = p.param2 || "";
+    sl.icon = p.icon || sl.icon;
+    sl.description = p.default_desc || sl.description;
+    sl.name = p.default_name || sl.name;
+    sl.controller_required = !!p.controller;
+    sl.shallowimg = "";
+    sl.enabled = true;
+  }
+  renderAll();
+  scheduleCardPreview();
+}
+
+function scheduleCardPreview() {
+  clearTimeout(cardPreviewTimer);
+  cardPreviewTimer = setTimeout(refreshCardPreview, 320);
+}
+async function refreshCardPreview() {
+  if (!STATE.model) return;
+  STATE.title = document.getElementById("metaTitle").value.trim() || STATE.title;
+  STATE.subtitle = document.getElementById("metaSub").value.trim();
+  const res = await fetch("/api/preview_jpg", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: STATE.model, title: STATE.title, subtitle: STATE.subtitle })
+  });
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const img = document.getElementById("liveCardImg");
+  if (img._url) URL.revokeObjectURL(img._url);
+  img._url = URL.createObjectURL(blob);
+  img.src = img._url;
+}
+
+/* Modals */
+function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+async function openXmlModal() {
+  const data = await api("/api/render_xml", "POST", { model: STATE.model });
+  document.getElementById("xmlText").value = data.xml;
+  document.getElementById("xmlModal").classList.add("open");
+}
+async function copyXml() {
+  await navigator.clipboard.writeText(document.getElementById("xmlText").value);
+  toast("XML скопирован в буфер");
+}
+async function applyXmlFromModal() {
+  try {
+    const xml = document.getElementById("xmlText").value;
+    const data = await api("/api/parse_xml", "POST", { xml });
+    STATE.model = data.model;
+    STATE.activeChannelIdx = 0; STATE.selectedSlotIdx = 0;
+    closeModal("xmlModal");
+    renderAll(); refreshCardPreview();
+    toast("XML загружен в редактор");
+  } catch (e) { toast(e.message, true); }
+}
+async function downloadXml() {
+  const data = await api("/api/render_xml", "POST", { model: STATE.model });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([data.xml], { type: "application/xml" }));
+  a.download = "dashhome.xml";
+  a.click();
+}
+function triggerImportXml() { document.getElementById("fileImport").click(); }
+async function handleImportFile(ev) {
+  const f = ev.target.files[0];
+  if (!f) return;
+  try {
+    const xml = await f.text();
+    const data = await api("/api/parse_xml", "POST", { xml });
+    STATE.model = data.model;
+    STATE.activeChannelIdx = 0; STATE.selectedSlotIdx = 0;
+    renderAll(); refreshCardPreview();
+    toast(`Импортирован ${f.name}`);
+  } catch (e) { toast(e.message, true); }
+  ev.target.value = "";
+}
+
+function openSaveModal() {
+  document.getElementById("saveId").value = STATE.presetId || "custom";
+  document.getElementById("saveTitle").value = document.getElementById("metaTitle").value || STATE.title || "Мой макет";
+  document.getElementById("saveSub").value = document.getElementById("metaSub").value || STATE.subtitle || "";
+  document.getElementById("saveModal").classList.add("open");
+}
+async function confirmSavePreset() {
+  try {
+    const id = document.getElementById("saveId").value.trim();
+    const title = document.getElementById("saveTitle").value.trim();
+    const subtitle = document.getElementById("saveSub").value.trim();
+    const set_active = document.getElementById("saveActive").checked;
+    const data = await api("/api/save_preset", "POST", { id, title, subtitle, model: STATE.model, set_active });
+    STATE.presetId = data.preset.id;
+    STATE.title = data.preset.title;
+    STATE.subtitle = data.preset.subtitle;
+    document.getElementById("metaTitle").value = STATE.title;
+    document.getElementById("metaSub").value = STATE.subtitle;
+    closeModal("saveModal");
+    await reloadPresets();
+    refreshCardPreview();
+    toast(`Пресет «${title}» сохранён (+ JPEG-превью)`);
+  } catch (e) { toast(e.message, true); }
+}
+async function deletePreset(pid) {
+  if (!confirm(`Удалить пресет "${pid}"?`)) return;
+  try {
+    await api("/api/delete_preset", "POST", { id: pid });
+    await reloadPresets();
+    if (STATE.presetId === pid && PRESETS.length) await loadPreset(PRESETS[0].id);
+    toast("Пресет удалён");
+  } catch (e) { toast(e.message, true); }
+}
+
+/* XBDM Actions */
+function xboxHost() { return document.getElementById("xboxHost").value.trim() || "192.168.1.138"; }
+async function pingXbox() {
+  const pill = document.getElementById("xboxStatus");
+  pill.className = "status-pill"; pill.innerHTML = `<span class="dot"></span><span>проверка...</span>`;
+  try {
+    const info = await api("/api/xbdm/ping", "POST", { host: xboxHost() });
+    pill.className = "status-pill ok";
+    pill.innerHTML = `<span class="dot"></span><span>${info.dbgname}${info.plugin_loaded ? ' • плагин OK' : ''}</span>`;
+    toast(`Связь с ${xboxHost()} установлена`);
+  } catch (e) {
+    pill.className = "status-pill err";
+    pill.innerHTML = `<span class="dot"></span><span>нет связи</span>`;
+    toast("XBDM: " + e.message, true);
+  }
+}
+async function pullFromXbox() {
+  try {
+    const data = await api("/api/xbdm/pull", "POST", { host: xboxHost() });
+    STATE.model = data.model;
+    STATE.activeChannelIdx = 0; STATE.selectedSlotIdx = 0;
+    renderAll(); refreshCardPreview();
+    toast("Текущий dashhome.xml загружен с Xbox 360");
+  } catch (e) { toast(e.message, true); }
+}
+async function deployActive(reload) {
+  try {
+    const data = await api("/api/xbdm/deploy_active", "POST", { host: xboxHost(), model: STATE.model, reload });
+    toast(`Загружено на Xbox (${data.deployed.size} Б, SHA-256 OK)${reload ? ' — перезагрузка дашборда...' : ''}`);
+  } catch (e) { toast("Ошибка отправки: " + e.message, true); }
+}
+async function deployPresets() {
+  try {
+    toast("Отправка пресетов и превью (атомарно с SHA-256)...");
+    const data = await api("/api/xbdm/deploy_presets", "POST", { host: xboxHost() });
+    toast(`Готово: отправлено файлов: ${data.count} (SHA-256 OK)`);
+  } catch (e) { toast("Ошибка отправки пресетов: " + e.message, true); }
+}
+
+init();
+</script>
+</body>
+</html>

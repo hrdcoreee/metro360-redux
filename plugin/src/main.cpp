@@ -51,6 +51,7 @@ const char* kPluginDeviceDir   = "\\Device\\Harddisk0\\Partition1\\Plugins\\metr
 const char* kHddRootDevice     = "\\Device\\Harddisk0\\Partition1";
 const char* kLogPath           = "metro360:\\metro360.log";
 const char* kCustomHomePath    = "metro360:\\dashhome.xml";
+const char* kActiveLayoutPath  = "metro360:\\active_layout.txt";
 
 typedef LONG  (*XuiLoadFullFn)(LPCWSTR uri, void* out_ptr, DWORD arg3);
 typedef LONG  (*ExecEpixFn)(void* self, void* params, DWORD cmd_id, DWORD arg4, DWORD arg5);
@@ -257,6 +258,83 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
     return hr;
 }
 
+static bool IsSafeXmlName(const char* name) {
+    if (!name) return false;
+    const size_t len = strlen(name);
+    if (len < 5 || len > 64) return false;
+    if (_stricmp(name + len - 4, ".xml") != 0) return false;
+    if (strstr(name, "..") != NULL) return false;
+    for (size_t i = 0; i < len; ++i) {
+        const char c = name[i];
+        const bool ok =
+            (c >= 'A' && c <= 'Z') ||
+            (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') ||
+            c == '.' || c == '_' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+static bool CopyFileAtomicA(const char* src_path, const char* dst_path) {
+    HANDLE hSrc = CreateFileA(src_path, GENERIC_READ, FILE_SHARE_READ, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hSrc == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    const DWORD src_size = GetFileSize(hSrc, NULL);
+    if (src_size == 0 || src_size == static_cast<DWORD>(-1) || src_size >= 2u * 1024u * 1024u) {
+        CloseHandle(hSrc);
+        return false;
+    }
+
+    HANDLE hDst = CreateFileA(dst_path, GENERIC_WRITE, 0, NULL,
+                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hDst == INVALID_HANDLE_VALUE) {
+        CloseHandle(hSrc);
+        return false;
+    }
+
+    char buf[4096];
+    DWORD total = 0;
+    bool ok = true;
+    while (total < src_size) {
+        DWORD to_read = src_size - total;
+        if (to_read > sizeof(buf)) to_read = static_cast<DWORD>(sizeof(buf));
+        DWORD got = 0;
+        if (!ReadFile(hSrc, buf, to_read, &got, NULL) || got == 0) {
+            ok = false;
+            break;
+        }
+        DWORD wrote = 0;
+        if (!WriteFile(hDst, buf, got, &wrote, NULL) || wrote != got) {
+            ok = false;
+            break;
+        }
+        total += wrote;
+    }
+
+    if (ok) {
+        FlushFileBuffers(hDst);
+    }
+    CloseHandle(hDst);
+    CloseHandle(hSrc);
+    return ok && (total == src_size);
+}
+
+static void WriteTextFileA(const char* path, const char* text) {
+    if (!path || !text) return;
+    HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD written = 0;
+        WriteFile(h, text, static_cast<DWORD>(strlen(text)), &written, NULL);
+        FlushFileBuffers(h);
+        CloseHandle(h);
+    }
+}
+
 static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DWORD arg5) {
     ExecEpixFn orig = reinterpret_cast<ExecEpixFn>(Trampoline_ExecEpix);
     char param1[260];
@@ -270,6 +348,30 @@ static LONG Hook_ExecEpix(void* self, void* params, DWORD cmd_id, DWORD arg4, DW
         if (_stricmp(param1, "@reboot") == 0) {
             PluginLog("Rebooting console via HalReturnToFirmware(HalRebootRoutine)");
             HalReturnToFirmware(kHalRebootRoutine);
+            return 0;
+        }
+        if (_stricmp(param1, "@reload") == 0) {
+            PluginLog("Reloading dash.xex via XLaunchNewImage(XLAUNCH_KEYWORD_DASH)");
+            XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+            return 0;
+        }
+        if (_strnicmp(param1, "@layout:", 8) == 0) {
+            const char* fname = param1 + 8;
+            if (!IsSafeXmlName(fname)) {
+                PluginLog("layout switch rejected unsafe filename: '%s'", fname);
+                return 0;
+            }
+            LinkMount("metro360:", kPluginDeviceDir);
+            char src[160];
+            _snprintf(src, sizeof(src) - 1, "metro360:\\layouts\\%s", fname);
+            src[sizeof(src) - 1] = '\0';
+            if (!CopyFileAtomicA(src, kCustomHomePath)) {
+                PluginLog("layout switch FAILED copying '%s' -> '%s'", src, kCustomHomePath);
+                return 0;
+            }
+            WriteTextFileA(kActiveLayoutPath, fname);
+            PluginLog("layout switched to '%s', reloading dash.xex...", fname);
+            XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
             return 0;
         }
         LinkMount("hdd1:", kHddRootDevice);

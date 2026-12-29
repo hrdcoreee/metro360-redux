@@ -13,8 +13,10 @@ Usage examples:
 """
 
 import argparse
+import hashlib
 import os
 import socket
+import struct
 import sys
 import time
 
@@ -69,23 +71,114 @@ class XbdmClient:
         return status, lines
 
     def send_file(self, local_path: str, remote_path: str) -> str:
-        size = os.path.getsize(local_path)
+        with open(local_path, "rb") as f:
+            data = f.read()
+        return self.send_bytes(data, remote_path)
+
+    def send_bytes(self, data: bytes, remote_path: str) -> str:
+        size = len(data)
         self.sock.sendall(f'sendfile name="{remote_path}" length=0x{size:x}\r\n'.encode("utf-8"))
         status = self.readline()
         if not status.startswith("204-"):
-            raise RuntimeError(f"sendfile rejected: {status}")
+            raise RuntimeError(f"sendfile rejected ({remote_path}): {status}")
         sent = 0
-        with open(local_path, "rb") as f:
-            while True:
-                chunk = f.read(65536)
-                if not chunk:
-                    break
-                self.sock.sendall(chunk)
-                sent += len(chunk)
+        view = memoryview(data)
+        while sent < size:
+            chunk = view[sent : sent + 65536]
+            self.sock.sendall(chunk)
+            sent += len(chunk)
         done = self.readline()
         if not done.startswith("200-"):
-            raise RuntimeError(f"sendfile did not complete cleanly: {done}")
+            raise RuntimeError(f"sendfile did not complete cleanly ({remote_path}): {done}")
         return f"Sent {sent} bytes to {remote_path} ({done})"
+
+    def get_file_bytes(self, remote_path: str) -> bytes | None:
+        self.sock.sendall(f'getfile name="{remote_path}"\r\n'.encode("utf-8"))
+        status = self.readline()
+        if not status.startswith("203-"):
+            return None
+        raw = self.buf
+        self.buf = b""
+        while len(raw) < 4:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ConnectionError(f"EOF reading size header for {remote_path}")
+            raw += chunk
+        flen = struct.unpack("<I", raw[:4])[0]
+        body = raw[4:]
+        while len(body) < flen:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise ConnectionError(f"EOF reading body for {remote_path} ({len(body)}/{flen})")
+            body += chunk
+        return body[:flen]
+
+
+def xbdm_ping(host: str, port: int = 730, timeout: float = 5.0) -> dict:
+    with XbdmClient(host, port=port, timeout=timeout) as c:
+        st_name, name_lines = c.command("dbgname")
+        st_xbe, xbe_lines = c.command("xbeinfo running")
+        st_mod, mods = c.command("modules")
+        has_plugin = any("metro360" in m.lower() for m in mods) if st_mod.startswith("202-") else False
+        return {
+            "ok": True,
+            "dbgname": " ".join(name_lines) if name_lines else st_name,
+            "running": " | ".join(xbe_lines) if xbe_lines else st_xbe,
+            "plugin_loaded": has_plugin,
+        }
+
+
+def xbdm_mkdir(host: str, remote_dir_path: str, port: int = 730, timeout: float = 6.0) -> str:
+    with XbdmClient(host, port=port, timeout=timeout) as c:
+        st, _ = c.command(f'mkdir name="{remote_dir_path}"')
+        return st
+
+
+def xbdm_pull_bytes(host: str, remote_path: str, port: int = 730, timeout: float = 10.0) -> bytes | None:
+    with XbdmClient(host, port=port, timeout=timeout) as c:
+        return c.get_file_bytes(remote_path)
+
+
+def xbdm_atomic_upload_bytes(
+    host: str,
+    data: bytes,
+    remote_path: str,
+    port: int = 730,
+    timeout: float = 12.0,
+) -> dict:
+    """Safely upload bytes using fresh TCP connections: .new -> SHA-256 -> delete/rename -> SHA-256."""
+    sha = hashlib.sha256(data).hexdigest()
+    tmp_path = remote_path + ".new"
+
+    with XbdmClient(host, port=port, timeout=timeout) as c:
+        c.command(f'delete name="{tmp_path}"')
+
+    with XbdmClient(host, port=port, timeout=timeout) as c:
+        c.send_bytes(data, tmp_path)
+
+    with XbdmClient(host, port=port, timeout=timeout) as c:
+        got = c.get_file_bytes(tmp_path)
+        if got is None or hashlib.sha256(got).hexdigest() != sha:
+            raise RuntimeError(f".new SHA-256 verification failed for {remote_path}")
+
+    with XbdmClient(host, port=port, timeout=timeout) as c:
+        c.command(f'delete name="{remote_path}"')
+        st_ren, _ = c.command(f'rename name="{tmp_path}" newname="{remote_path}"')
+        if not st_ren.startswith("200-"):
+            raise RuntimeError(f"rename failed for {remote_path}: {st_ren}")
+
+    with XbdmClient(host, port=port, timeout=timeout) as c:
+        got = c.get_file_bytes(remote_path)
+        if got is None or hashlib.sha256(got).hexdigest() != sha:
+            raise RuntimeError(f"final SHA-256 verification failed for {remote_path}")
+
+    return {"remote": remote_path, "size": len(data), "sha256": sha}
+
+
+def xbdm_atomic_upload_file(host: str, local_path: str, remote_path: str, port: int = 730, timeout: float = 12.0) -> dict:
+    with open(local_path, "rb") as f:
+        data = f.read()
+    return xbdm_atomic_upload_bytes(host, data, remote_path, port=port, timeout=timeout)
 
 
 def parse_hex_int(value: str) -> int:

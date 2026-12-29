@@ -39,3 +39,7 @@ logs/
 # Local runtime configs (keep *.example.* tracked)
 config.ini
 catalog.json
+
+# Python cache
+__pycache__/
+*.pyc
