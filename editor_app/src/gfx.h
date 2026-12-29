@@ -19,6 +19,16 @@ enum FontSlot {
     FONT_COUNT
 };
 
+enum IconSize {
+    ICON_20 = 0,
+    ICON_26,
+    ICON_38,
+    ICON_52,
+    ICON_68,
+    ICON_84,
+    ICON_COUNT
+};
+
 enum TextAlign {
     ALIGN_LEFT   = 0,
     ALIGN_CENTER = 1,
@@ -26,13 +36,15 @@ enum TextAlign {
 };
 
 struct GfxContext {
-    IDirect3D9*       d3d;
-    IDirect3DDevice9* device;
+    IDirect3D9*           d3d;
+    IDirect3DDevice9*     device;
     D3DPRESENT_PARAMETERS d3dpp;
-    HXUIDC            dc;
-    HXUIBRUSH         white_brush;
-    HXUIFONT          fonts[FONT_COUNT];
-    bool              ready;
+    HXUIDC                dc;
+    HXUIBRUSH             white_brush;
+    HXUIFONT              fonts[FONT_COUNT];
+    HXUIFONT              icon_fonts[ICON_COUNT];
+    bool                  icons_ready;
+    bool                  ready;
 
     bool Init();
     void BeginFrame();
@@ -40,8 +52,10 @@ struct GfxContext {
 
     void Rect(float x, float y, float w, float h, DWORD color);
     void RectOutline(float x, float y, float w, float h, float t, DWORD color);
+    void SoftShadow(float x, float y, float w, float h);
     void GradV(float x, float y, float w, float h, DWORD top_col, DWORD bot_col, int steps);
     void TextUtf8(float x, float y, float w, float h, const char* utf8, FontSlot f, DWORD color, TextAlign align, bool shadow);
+    void DrawIconCode(WCHAR codepoint, float cx, float cy, float size, DWORD color, bool shadow);
     void Glyph(const char* name, float cx, float cy, float size, DWORD fg, DWORD bg_cutout);
     void ButtonPill(float x, float y, const char* btn, const char* label, DWORD pill_color, DWORD text_color);
 };

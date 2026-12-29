@@ -500,35 +500,48 @@ static void UpdateLogic(const InputState& in) {
 static void RenderFrame() {
     g_gfx.BeginFrame();
 
-    // Authentic Xbox 360 Metro grey vertical gradient backdrop
-    g_gfx.GradV(0, 0, 1280, 300, ARGB(255, 58, 62, 67), ARGB(255, 138, 142, 148), 24);
-    g_gfx.GradV(0, 300, 1280, 260, ARGB(255, 138, 142, 148), ARGB(255, 186, 190, 194), 20);
-    g_gfx.GradV(0, 560, 1280, 160, ARGB(255, 186, 190, 194), ARGB(255, 146, 150, 156), 14);
+    // 1-in-1 Xbox 360 Metro studio sweep grey gradient backdrop
+    g_gfx.GradV(0,   0, 1280, 290, ARGB(255, 52, 55, 58),  ARGB(255, 138, 142, 147), 28);
+    g_gfx.GradV(0, 290, 1280, 250, ARGB(255, 138, 142, 147), ARGB(255, 195, 198, 202), 22);
+    g_gfx.GradV(0, 540, 1280, 180, ARGB(255, 195, 198, 202), ARGB(255, 159, 163, 168), 14);
 
-    // Top-right badge
-    g_gfx.TextUtf8(860, 28, 355, 30, "Metro360 Layout Editor", FONT_18B, ARGB(220, 255, 255, 255), ALIGN_RIGHT, true);
+    // Subtle floating edit indicator in top-right corner
     DashChannel* ch = CurCh();
+    if (ch) {
+        const TemplateDef* htpl = FindTemplate(ch->template_uri);
+        char hdr[96];
+        _snprintf(hdr, sizeof(hdr) - 1, "Metro360  •  %s", htpl->name);
+        hdr[sizeof(hdr) - 1] = '\0';
+        g_gfx.TextUtf8(760, 28, 446, 28, hdr, FONT_15, ARGB(205, 240, 244, 248), ALIGN_RIGHT, true);
+    }
 
-    // Top channel tab strip
-    float tx = 110.0f;
+    // Authentic stock Metro tab bar (clean lowercase, NO neon underline!)
+    float tx = 152.0f;
     for (int i = 0; i < g_model.channel_count && i < 6; ++i) {
         bool act = (i == g_ch_idx);
         const char* label = g_model.channels[i].description;
-        float tw = static_cast<float>(strlen(label)) * 12.0f + 26.0f;
-        if (tw < 105.0f) tw = 105.0f;
+        float tw = static_cast<float>(strlen(label)) * 10.5f + 22.0f;
+        if (tw < 92.0f) tw = 92.0f;
         if (tw > 220.0f) tw = 220.0f;
-        DWORD col = act ? ARGB(255, 255, 255, 255) : ARGB(170, 240, 244, 248);
-        g_gfx.TextUtf8(tx, 74, tw, 44, label, act ? FONT_32B : FONT_26, col, ALIGN_LEFT, act);
-        if (act) g_gfx.Rect(tx, 118, tw * 0.55f, 3.0f, ARGB(255, 88, 208, 74));
-        tx += tw + 22.0f;
+        DWORD col = act ? ARGB(255, 255, 255, 255) : ARGB(155, 224, 228, 232);
+        g_gfx.TextUtf8(tx, 86, tw, 44, label, act ? FONT_32B : FONT_26, col, ALIGN_LEFT, act);
+        tx += tw + 18.0f;
     }
 
-    // Center live XUR8 tile grid (shifts slightly left when Inspector is open!)
+    // Subtle carousel peek tiles on far left & right edges (exact stock dash.xex look!)
+    if (g_mode == MODE_CANVAS) {
+        g_gfx.Rect(-96, 174, 130, 196, ARGB(110, 18, 130, 18));
+        g_gfx.Rect(-96, 374, 130, 196, ARGB(110, 16, 118, 16));
+        g_gfx.Rect(1246, 174, 130, 196, ARGB(110, 18, 130, 18));
+        g_gfx.Rect(1246, 374, 130, 196, ARGB(110, 16, 118, 16));
+    }
+
+    // Center live XUR8 tile grid (shifts left when Inspector is open)
     if (ch) {
         const TemplateDef* tpl = FindTemplate(ch->template_uri);
-        float area_w = (g_mode == MODE_INSPECTOR) ? 740.0f : 1040.0f;
-        float area_x = (g_mode == MODE_INSPECTOR) ? 58.0f : 120.0f;
-        float area_h = 416.0f;
+        float area_w = (g_mode == MODE_INSPECTOR) ? 730.0f : 1030.0f;
+        float area_x = (g_mode == MODE_INSPECTOR) ? 58.0f : 125.0f;
+        float area_h = 412.0f;
         float sx = area_w / tpl->container_w;
         float sy = area_h / tpl->container_h;
         float sc = (sx < sy) ? sx : sy;
@@ -537,7 +550,7 @@ static void RenderFrame() {
         float gx = area_x + (area_w - gw) * 0.5f;
         float gy = 166.0f + (area_h - gh) * 0.5f;
 
-        // Draw non-focused tiles first, focused tile last on top
+        // Draw non-focused tiles first, focused tile last on top with soft shadow
         for (int pass = 0; pass < 2; ++pass) {
             for (int i = 0; i < tpl->slot_count; ++i) {
                 bool is_sel = (i == g_slot_idx);
@@ -545,7 +558,7 @@ static void RenderFrame() {
 
                 float target = is_sel ? 1.0f : 0.0f;
                 g_focus_anim[i] += (target - g_focus_anim[i]) * 0.25f;
-                float expand = g_focus_anim[i] * 8.0f;
+                float expand = g_focus_anim[i] * 9.0f;
 
                 const SlotRect& sr = tpl->slots[i];
                 float x = gx + sr.x * sc - expand;
@@ -556,60 +569,65 @@ static void RenderFrame() {
                 if (i < ch->slot_count) {
                     const DashSlot* sl = &ch->slots[i];
                     bool is_swap = (i == g_swap_src);
-                    if (is_sel) g_gfx.Rect(x + 6, y + 8, w, h, ARGB(95, 0, 0, 0));
+                    if (is_sel) g_gfx.SoftShadow(x, y, w, h);
 
-                    DWORD top_c = !sl->enabled ? ARGB(235, 92, 98, 94)
-                                : is_swap      ? ARGB(255, 224, 168, 28)
-                                : is_sel       ? ARGB(255, 48, 196, 40)
-                                               : ARGB(255, 26, 152, 24);
-                    DWORD bot_c = !sl->enabled ? ARGB(235, 64, 70, 66)
-                                : is_swap      ? ARGB(255, 168, 112, 12)
-                                : is_sel       ? ARGB(255, 16, 128, 16)
-                                               : ARGB(255, 16, 112, 16);
-                    g_gfx.GradV(x, y, w, h, top_c, bot_c, is_sel ? 8 : 4);
-                    g_gfx.Rect(x, y, w, 2.0f, is_sel ? ARGB(220, 196, 255, 176) : ARGB(115, 145, 232, 120));
-                    if (is_sel) g_gfx.RectOutline(x, y, w, h, 3.0f, is_swap ? ARGB(255, 255, 232, 110) : ARGB(255, 186, 255, 166));
+                    if (!sl->enabled) {
+                        g_gfx.GradV(x, y, w, h, ARGB(230, 108, 114, 110), ARGB(230, 82, 88, 84), is_sel ? 10 : 4);
+                    } else if (is_swap) {
+                        g_gfx.GradV(x, y, w, h, ARGB(255, 238, 186, 36), ARGB(255, 178, 122, 14), 10);
+                    } else if (is_sel) {
+                        // Signature glossy Xbox 360 focused green sheen (two-stop gradient, zero neon box!)
+                        g_gfx.GradV(x, y, w, h * 0.55f, ARGB(255, 50, 214, 36), ARGB(255, 19, 164, 18), 10);
+                        g_gfx.GradV(x, y + h * 0.55f, w, h * 0.45f, ARGB(255, 19, 164, 18), ARGB(255, 10, 128, 10), 8);
+                        g_gfx.Rect(x, y, w, 1.5f, ARGB(140, 190, 255, 170));
+                    } else {
+                        // Stock flat Xbox 360 Metro green tile
+                        g_gfx.GradV(x, y, w, h, ARGB(255, 16, 124, 16), ARGB(255, 13, 110, 13), 4);
+                    }
 
-                    float gsz = ((w < h) ? w : h) * 0.34f;
-                    if (gsz > 76.0f) gsz = 76.0f;
-                    if (gsz < 28.0f) gsz = 28.0f;
-                    g_gfx.Glyph(GlyphForSlot(sl), x + w * 0.5f, y + h * 0.44f, gsz, ARGB(250, 255, 255, 255), bot_c);
+                    // Crisp Phosphor Fill icon centered cleanly
+                    float gsz = ((w < h) ? w : h) * 0.36f;
+                    if (gsz > 82.0f) gsz = 82.0f;
+                    if (gsz < 30.0f) gsz = 30.0f;
+                    g_gfx.Glyph(GlyphForSlot(sl), x + w * 0.5f, y + h * 0.44f, gsz, ARGB(252, 255, 255, 255), ARGB(255, 16, 124, 16));
 
-                    g_gfx.TextUtf8(x + 12, y + h - 38, w - 24, 30, sl->description,
-                                   (w > 220) ? FONT_21B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, true);
+                    // Clean bottom-left label
+                    g_gfx.TextUtf8(x + 14, y + h - 38, w - 26, 30, sl->description,
+                                   (w > 220) ? FONT_21 : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, is_sel);
                 } else {
-                    g_gfx.Rect(x, y, w, h, ARGB(is_sel ? 115 : 65, 36, 40, 46));
-                    g_gfx.RectOutline(x, y, w, h, is_sel ? 3.0f : 1.5f, is_sel ? ARGB(255, 186, 255, 166) : ARGB(140, 255, 255, 255));
-                    g_gfx.TextUtf8(x, y, w, h, "+", FONT_32B, ARGB(220, 255, 255, 255), ALIGN_CENTER, true);
+                    if (is_sel) g_gfx.SoftShadow(x, y, w, h);
+                    g_gfx.Rect(x, y, w, h, ARGB(is_sel ? 105 : 48, 36, 40, 46));
+                    g_gfx.RectOutline(x, y, w, h, is_sel ? 2.0f : 1.0f, is_sel ? ARGB(235, 255, 255, 255) : ARGB(110, 255, 255, 255));
+                    g_gfx.DrawIconCode(0xE3D4, x + w * 0.5f, y + h * 0.5f, 38.0f, ARGB(is_sel ? 245 : 165, 255, 255, 255), true);
                 }
             }
         }
     }
 
-    // Bottom controller hint bar
-    g_gfx.Rect(0, 646, 1280, 74, ARGB(175, 18, 22, 26));
+    // Floating circular Xbox 360 bottom legend directly on silver Metro floor (NO heavy black bar!)
     if (g_mode == MODE_CANVAS) {
-        g_gfx.ButtonPill(48,  668, "A", "\xD0\x98\xD0\xB7\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 58, 206, 46), ARGB(255, 240, 245, 248));
-        g_gfx.ButtonPill(208, 668, "X", "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xBC\xD0\xB5\xD1\x81\xD1\x82\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 62, 164, 240), ARGB(255, 240, 245, 248));
-        g_gfx.ButtonPill(395, 668, "Y", "\xD0\xA8\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD", ARGB(255, 242, 202, 46), ARGB(255, 240, 245, 248));
-        g_gfx.ButtonPill(545, 668, "LT", "\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB8", ARGB(255, 210, 216, 222), ARGB(255, 240, 245, 248));
-        g_gfx.ButtonPill(700, 668, "RT", "\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82\xD1\x8B", ARGB(255, 210, 216, 222), ARGB(255, 240, 245, 248));
-        g_gfx.ButtonPill(858, 668, "LB/RB", "\xD0\x92\xD0\xBA\xD0\xBB.", ARGB(255, 210, 216, 222), ARGB(255, 240, 245, 248));
-        g_gfx.ButtonPill(1030, 668, "START", "\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 88, 208, 74), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(74,   648, "A", "\xD0\x98\xD0\xB7\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(238,  648, "X", "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xBC\xD0\xB5\xD1\x81\xD1\x82\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 42, 140, 232), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(428,  648, "Y", "\xD0\xA8\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD", ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(576,  648, "LT", "\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB8", ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(730,  648, "RT", "\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82\xD1\x8B", ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(886,  648, "LB/RB", "\xD0\x92\xD0\xBA\xD0\xBB.", ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(1042, 648, "START", "\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", ARGB(255, 88, 208, 74), ARGB(255, 255, 255, 255));
     } else {
-        g_gfx.ButtonPill(48, 668, "A", "\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C", ARGB(255, 58, 206, 46), ARGB(255, 240, 245, 248));
-        g_gfx.ButtonPill(220, 668, "B", "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", ARGB(255, 224, 72, 68), ARGB(255, 240, 245, 248));
+        g_gfx.ButtonPill(74,  648, "A", "\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C", ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(242, 648, "B", "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
     }
 
-    // Slide-in Tile Inspector panel on right
+    // Slide-in Tile Inspector panel on right (with crisp Phosphor icons!)
     if (g_mode == MODE_INSPECTOR && ch && g_slot_idx < ch->slot_count) {
         DashSlot* sl = &ch->slots[g_slot_idx];
-        g_gfx.Rect(838, 128, 396, 496, ARGB(242, 22, 26, 32));
-        g_gfx.Rect(838, 128, 396, 4, ARGB(255, 16, 124, 16));
-        g_gfx.TextUtf8(862, 146, 348, 32, "\xD0\x9D\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB0 \xD0\xBF\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB8", FONT_21B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+        g_gfx.SoftShadow(832, 126, 404, 496);
+        g_gfx.Rect(832, 126, 404, 496, ARGB(246, 24, 28, 33));
+        g_gfx.Rect(832, 126, 404, 4, ARGB(255, 16, 124, 16));
+        g_gfx.TextUtf8(858, 144, 352, 32, "\xD0\x9D\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB0 \xD0\xBF\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD0\xB8", FONT_21B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
 
         const char* labels[7] = {
-            "\xD0\x9F\xD0\xBE\xD0\xB4\xD0\xBF\xD0\xB8\xD1\x81\xD1\x8C (XShowKeyboardUI)",
+            "\xD0\x9F\xD0\xBE\xD0\xB4\xD0\xBF\xD0\xB8\xD1\x81\xD1\x8C",
             "\xD0\x94\xD0\xB5\xD0\xB9\xD1\x81\xD1\x82\xD0\xB2\xD0\xB8\xD0\xB5 (22 \xD1\x88\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD\xD0\xB0)",
             "\xD0\x98\xD0\xBA\xD0\xBE\xD0\xBD\xD0\xBA\xD0\xB0 (68 \xD0\xB2\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB5\xD0\xBD\xD0\xBD\xD1\x8B\xD1\x85)",
             "\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C .xex \xD1\x81 HDD",
@@ -617,34 +635,43 @@ static void RenderFrame() {
             sl->enabled ? "\xD0\xA1\xD0\xBE\xD1\x81\xD1\x82\xD0\xBE\xD1\x8F\xD0\xBD\xD0\xB8\xD0\xB5: \xD0\x90\xD0\x9A\xD0\xA2\xD0\x98\xD0\x92\xD0\x9D\xD0\x90" : "\xD0\xA1\xD0\xBE\xD1\x81\xD1\x82\xD0\xBE\xD1\x8F\xD0\xBD\xD0\xB8\xD0\xB5: \xD0\x9E\xD0\xA2\xD0\x9A\xD0\x9B",
             "\xD0\xA3\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xB8\xD1\x82\xD1\x8C \xD0\xBF\xD0\xBB\xD0\xB8\xD1\x82\xD0\xBA\xD1\x83"
         };
+        const char* item_glyphs[7] = { "edit", "swap", "grid", "hdd", "gamepad", "check", "close" };
         for (int i = 0; i < 7; ++i) {
             bool act = (i == g_modal_sel);
-            float iy = 198.0f + i * 54.0f;
-            DWORD bg = act ? ((i == 6) ? ARGB(255, 176, 44, 44) : ARGB(255, 22, 138, 22)) : ARGB(255, 34, 40, 48);
-            g_gfx.Rect(858, iy, 356, 44, bg);
-            if (act) g_gfx.RectOutline(858, iy, 356, 44, 2, ARGB(255, 190, 255, 170));
-            g_gfx.TextUtf8(874, iy, 324, 44, labels[i], act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+            float iy = 196.0f + i * 54.0f;
+            if (act) {
+                if (i == 6) g_gfx.GradV(854, iy, 360, 44, ARGB(255, 206, 56, 52), ARGB(255, 148, 34, 32), 6);
+                else        g_gfx.GradV(854, iy, 360, 44, ARGB(255, 42, 188, 34), ARGB(255, 14, 128, 14), 6);
+            } else {
+                g_gfx.Rect(854, iy, 360, 44, ARGB(255, 36, 41, 48));
+            }
+            g_gfx.Glyph(item_glyphs[i], 880, iy + 22, 20, ARGB(245, 255, 255, 255), 0);
+            g_gfx.TextUtf8(906, iy, 294, 44, labels[i], act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, act);
         }
     }
 
     // Center modal overlays for Templates / Actions / Icons / XEX / Tabs / Presets / Save
     if (g_mode == MODE_TEMPLATES) {
         g_gfx.Rect(0, 0, 1280, 720, ARGB(145, 0, 0, 0));
-        g_gfx.Rect(200, 136, 880, 456, ARGB(248, 22, 26, 32));
-        g_gfx.Rect(200, 136, 880, 5, ARGB(255, 16, 124, 16));
-        g_gfx.TextUtf8(232, 156, 816, 36, "\xD0\x92\xD1\x8B\xD0\xB1\xD0\xBE\xD1\x80 \xD1\x88\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD\xD0\xB0 \xD1\x81\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB8 (XUR8)", FONT_26B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+        g_gfx.SoftShadow(200, 134, 880, 456);
+        g_gfx.Rect(200, 134, 880, 456, ARGB(248, 24, 28, 33));
+        g_gfx.Rect(200, 134, 880, 4, ARGB(255, 16, 124, 16));
+        g_gfx.TextUtf8(232, 154, 816, 36, "\xD0\x92\xD1\x8B\xD0\xB1\xD0\xBE\xD1\x80 \xD1\x88\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD\xD0\xB0 \xD1\x81\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB8 (XUR8)", FONT_26B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
 
         int cnt = 0;
         const TemplateDef* ts = GetTemplates(&cnt);
         for (int i = 0; i < cnt; ++i) {
             int col = i % 3, row = i / 3;
             float bx = 236.0f + col * 276.0f;
-            float by = 212.0f + row * 176.0f;
+            float by = 210.0f + row * 176.0f;
             bool act = (i == g_modal_sel);
-            g_gfx.Rect(bx, by, 256, 156, act ? ARGB(255, 28, 62, 26) : ARGB(255, 34, 40, 48));
-            if (act) g_gfx.RectOutline(bx, by, 256, 156, 3, ARGB(255, 96, 226, 82));
+            if (act) {
+                g_gfx.SoftShadow(bx, by, 256, 156);
+                g_gfx.GradV(bx, by, 256, 156, ARGB(255, 36, 76, 34), ARGB(255, 24, 48, 22), 6);
+            } else {
+                g_gfx.Rect(bx, by, 256, 156, ARGB(255, 36, 41, 48));
+            }
 
-            // Miniature template rects
             float sc = 216.0f / ts[i].container_w;
             float sy = 96.0f / ts[i].container_h;
             if (sy < sc) sc = sy;
@@ -652,15 +679,16 @@ static void RenderFrame() {
             float oy = by + 16.0f + (96.0f - ts[i].container_h * sc) * 0.5f;
             for (int s = 0; s < ts[i].slot_count; ++s) {
                 const SlotRect& sr = ts[i].slots[s];
-                g_gfx.Rect(ox + sr.x * sc, oy + sr.y * sc, sr.w * sc - 1.0f, sr.h * sc - 1.0f,
-                           act ? ARGB(255, 58, 204, 46) : ARGB(255, 20, 128, 20));
+                g_gfx.Rect(ox + sr.x * sc, oy + sr.y * sc, sr.w * sc - 1.5f, sr.h * sc - 1.5f,
+                           act ? ARGB(255, 50, 204, 40) : ARGB(255, 16, 124, 16));
             }
-            g_gfx.TextUtf8(bx + 10, by + 118, 236, 28, ts[i].name, FONT_18B, ARGB(255, 255, 255, 255), ALIGN_CENTER, false);
+            g_gfx.TextUtf8(bx + 10, by + 118, 236, 28, ts[i].name, act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_CENTER, false);
         }
     } else if (g_mode == MODE_ICONS) {
         g_gfx.Rect(0, 0, 1280, 720, ARGB(155, 0, 0, 0));
-        g_gfx.Rect(190, 96, 900, 520, ARGB(248, 22, 26, 32));
-        g_gfx.Rect(190, 96, 900, 5, ARGB(255, 16, 124, 16));
+        g_gfx.SoftShadow(190, 96, 900, 520);
+        g_gfx.Rect(190, 96, 900, 520, ARGB(248, 24, 28, 33));
+        g_gfx.Rect(190, 96, 900, 4, ARGB(255, 16, 124, 16));
         g_gfx.TextUtf8(220, 114, 840, 32, "\xD0\x92\xD1\x8B\xD0\xB1\xD0\xBE\xD1\x80 \xD0\xB8\xD0\xBA\xD0\xBE\xD0\xBD\xD0\xBA\xD0\xB8 (common://ico_64x_*)", FONT_21B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
 
         int cnt = 0;
@@ -674,17 +702,17 @@ static void RenderFrame() {
                 float bx = 220.0f + c * 105.0f;
                 float by = 160.0f + r * 86.0f;
                 bool act = (idx == g_modal_sel);
-                DWORD bg = act ? ARGB(255, 28, 148, 26) : ARGB(255, 34, 40, 48);
-                g_gfx.Rect(bx, by, 96, 76, bg);
-                if (act) g_gfx.RectOutline(bx, by, 96, 76, 2.5f, ARGB(255, 186, 255, 166));
-                g_gfx.Glyph(icons[idx].glyph, bx + 48, by + 30, 30, ARGB(255, 255, 255, 255), bg);
-                g_gfx.TextUtf8(bx + 4, by + 52, 88, 20, icons[idx].label, FONT_13, ARGB(230, 238, 242, 246), ALIGN_CENTER, false);
+                if (act) g_gfx.GradV(bx, by, 96, 76, ARGB(255, 48, 204, 38), ARGB(255, 14, 128, 14), 6);
+                else     g_gfx.Rect(bx, by, 96, 76, ARGB(255, 36, 41, 48));
+                g_gfx.Glyph(icons[idx].glyph, bx + 48, by + 29, 32, ARGB(255, 255, 255, 255), 0);
+                g_gfx.TextUtf8(bx + 4, by + 52, 88, 20, icons[idx].label, FONT_13, ARGB(235, 240, 244, 248), ALIGN_CENTER, false);
             }
         }
     } else if (g_mode == MODE_ACTIONS || g_mode == MODE_XEX || g_mode == MODE_TABS || g_mode == MODE_PRESETS || g_mode == MODE_SAVE_MENU) {
         g_gfx.Rect(0, 0, 1280, 720, ARGB(150, 0, 0, 0));
-        g_gfx.Rect(300, 118, 680, 486, ARGB(248, 22, 26, 32));
-        g_gfx.Rect(300, 118, 680, 5, ARGB(255, 16, 124, 16));
+        g_gfx.SoftShadow(300, 118, 680, 486);
+        g_gfx.Rect(300, 118, 680, 486, ARGB(248, 24, 28, 33));
+        g_gfx.Rect(300, 118, 680, 4, ARGB(255, 16, 124, 16));
 
         const char* title = "";
         int cnt = 0;
@@ -699,7 +727,7 @@ static void RenderFrame() {
         const int vis = 8;
         int start = (g_modal_sel >= vis) ? (g_modal_sel - vis + 1) : 0;
         const char* tab_items[4] = {
-            "+ \xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD1\x83",
+            "\xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD1\x83",
             "\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xB0\xD1\x82\xD1\x8C \xD1\x82\xD0\xB5\xD0\xBA\xD1\x83\xD1\x89\xD1\x83\xD1\x8E",
             "\xD0\xA1\xD0\xB4\xD0\xB5\xD0\xBB\xD0\xB0\xD1\x82\xD1\x8C \xD1\x81\xD1\x82\xD0\xB0\xD1\x80\xD1\x82\xD0\xBE\xD0\xB2\xD0\xBE\xD0\xB9",
             "\xD0\xA3\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xB8\xD1\x82\xD1\x8C \xD1\x82\xD0\xB5\xD0\xBA\xD1\x83\xD1\x89\xD1\x83\xD1\x8E"
@@ -724,17 +752,18 @@ static void RenderFrame() {
             if (g_mode == MODE_PRESETS)   { txt = g_presets[idx].title; }
             if (g_mode == MODE_SAVE_MENU) { txt = save_items[idx]; }
 
-            g_gfx.Rect(326, iy, 628, 42, act ? ARGB(255, 22, 146, 22) : ARGB(255, 34, 40, 48));
-            if (act) g_gfx.RectOutline(326, iy, 628, 42, 2, ARGB(255, 190, 255, 170));
-            g_gfx.TextUtf8(344, iy, 592, 42, txt, act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+            if (act) g_gfx.GradV(326, iy, 628, 42, ARGB(255, 42, 188, 34), ARGB(255, 14, 128, 14), 6);
+            else     g_gfx.Rect(326, iy, 628, 42, ARGB(255, 36, 41, 48));
+            g_gfx.TextUtf8(348, iy, 588, 42, txt, act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, act);
         }
     }
 
     // Floating status toast
     if (g_toast[0] && GetTickCount() < g_toast_until) {
-        g_gfx.Rect(420, 22, 440, 42, ARGB(235, 18, 28, 18));
-        g_gfx.RectOutline(420, 22, 440, 42, 2, ARGB(255, 88, 208, 74));
-        g_gfx.TextUtf8(432, 22, 416, 42, g_toast, FONT_18B, ARGB(255, 232, 255, 226), ALIGN_CENTER, false);
+        g_gfx.SoftShadow(420, 22, 440, 42);
+        g_gfx.Rect(420, 22, 440, 42, ARGB(242, 20, 28, 22));
+        g_gfx.Rect(420, 22, 4, 42, ARGB(255, 58, 204, 46));
+        g_gfx.TextUtf8(436, 22, 412, 42, g_toast, FONT_18B, ARGB(255, 240, 255, 236), ALIGN_CENTER, false);
     }
 
     g_gfx.EndFrame();

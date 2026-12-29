@@ -13,6 +13,53 @@ static void SetIdentityXForm(HXUIDC dc, float tx, float ty) {
     XuiRenderSetTransform(dc, &m);
 }
 
+static WCHAR CodepointForGlyph(const char* name) {
+    if (!name) return 0xE464;
+    if (strcmp(name, "gamepad") == 0) return 0xE26E;
+    if (strcmp(name, "disc")    == 0) return 0xE564;
+    if (strcmp(name, "bag")     == 0) return 0xE416;
+    if (strcmp(name, "clock")   == 0) return 0xE19A;
+    if (strcmp(name, "grid")    == 0) return 0xE464;
+    if (strcmp(name, "console") == 0) return 0xEA08;
+    if (strcmp(name, "hdd")     == 0) return 0xE29E;
+    if (strcmp(name, "power")   == 0) return 0xE3DA;
+    if (strcmp(name, "layout")  == 0) return 0xE6D6;
+    if (strcmp(name, "edit")    == 0) return 0xE3B4;
+    if (strcmp(name, "wifi")    == 0) return 0xE4EA;
+    if (strcmp(name, "globe")   == 0) return 0xE288;
+    if (strcmp(name, "video")   == 0) return 0xE4DA;
+    if (strcmp(name, "play")    == 0) return 0xE3D0;
+    if (strcmp(name, "music")   == 0) return 0xE340;
+    if (strcmp(name, "image")   == 0) return 0xE2CA;
+    if (strcmp(name, "user")    == 0) return 0xE4C4;
+    if (strcmp(name, "family")  == 0) return 0xE68E;
+    if (strcmp(name, "back")    == 0) return 0xE058;
+    if (strcmp(name, "wrench")  == 0) return 0xE5D4;
+    if (strcmp(name, "search")  == 0) return 0xE30C;
+    if (strcmp(name, "tv")      == 0) return 0xE754;
+    if (strcmp(name, "star")    == 0) return 0xE46A;
+    if (strcmp(name, "lock")    == 0) return 0xE2FA;
+    if (strcmp(name, "shield")  == 0) return 0xE40C;
+    if (strcmp(name, "plus")    == 0) return 0xE3D4;
+    if (strcmp(name, "close")   == 0) return 0xE4F6;
+    if (strcmp(name, "pin")     == 0) return 0xE3E2;
+    if (strcmp(name, "chat")    == 0) return 0xE168;
+    if (strcmp(name, "list")    == 0) return 0xE2F0;
+    if (strcmp(name, "help")    == 0) return 0xE3E8;
+    if (strcmp(name, "alert")   == 0) return 0xE4E0;
+    if (strcmp(name, "gift")    == 0) return 0xE276;
+    if (strcmp(name, "sensor")  == 0) return 0xE9B2;
+    if (strcmp(name, "pc")      == 0) return 0xE560;
+    if (strcmp(name, "spark")   == 0) return 0xE6A2;
+    if (strcmp(name, "ban")     == 0) return 0xE3DE;
+    if (strcmp(name, "gear")    == 0) return 0xE272;
+    if (strcmp(name, "sliders") == 0) return 0xE434;
+    if (strcmp(name, "swap")    == 0) return 0xE094;
+    if (strcmp(name, "folder")  == 0) return 0xE256;
+    if (strcmp(name, "check")   == 0) return 0xE182;
+    return 0xE464;
+}
+
 bool GfxContext::Init() {
     memset(this, 0, sizeof(*this));
 
@@ -81,19 +128,34 @@ bool GfxContext::Init() {
     HRESULT hr_b = XuiRegisterTypeface(&desc, FALSE);
     EditorLog("XuiRegisterTypeface(OpenSansBold) -> 0x%08lX", static_cast<unsigned long>(hr_b));
 
+    // Register MIT Phosphor-Fill crisp vector icon font
+    ZeroMemory(&desc, sizeof(desc));
+    desc.szTypeface = L"PhosphorFill";
+    desc.szLocator  = L"file://game:/icons.ttf";
+    HRESULT hr_ic = XuiRegisterTypeface(&desc, FALSE);
+    EditorLog("XuiRegisterTypeface(PhosphorFill) -> 0x%08lX", static_cast<unsigned long>(hr_ic));
+    icons_ready = SUCCEEDED(hr_ic);
+
     const float sizes[FONT_COUNT] = { 13, 15, 18, 21, 26, 32, 15, 18, 21, 26, 32 };
     for (int i = 0; i < FONT_COUNT; ++i) {
         LPCWSTR face = (i >= FONT_15B && SUCCEEDED(hr_b)) ? L"OpenSansBold" : L"OpenSans";
         XuiCreateFont(face, sizes[i], XUI_FONT_STYLE_NORMAL, 0, &fonts[i]);
     }
 
+    const float icon_sizes[ICON_COUNT] = { 20, 26, 38, 52, 68, 84 };
+    if (icons_ready) {
+        for (int i = 0; i < ICON_COUNT; ++i) {
+            XuiCreateFont(L"PhosphorFill", icon_sizes[i], XUI_FONT_STYLE_NORMAL, 0, &icon_fonts[i]);
+        }
+    }
+
     ready = true;
-    EditorLog("GfxContext initialized (1280x720 60fps XuiRender)");
+    EditorLog("GfxContext initialized (1280x720 60fps XuiRender + PhosphorFill=%d)", icons_ready ? 1 : 0);
     return true;
 }
 
 void GfxContext::BeginFrame() {
-    device->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, ARGB(255, 22, 26, 30), 1.0f, 0);
+    device->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, ARGB(255, 52, 55, 58), 1.0f, 0);
     XuiRenderBegin(dc, ARGB(0, 0, 0, 0));
     D3DXMATRIX view;
     D3DXMatrixIdentity(&view);
@@ -120,6 +182,16 @@ void GfxContext::RectOutline(float x, float y, float w, float h, float t, DWORD 
     Rect(x, y + h - t, w, t, color);
     Rect(x, y, t, h, color);
     Rect(x + w - t, y, t, h, color);
+}
+
+void GfxContext::SoftShadow(float x, float y, float w, float h) {
+    // 5 nested soft layers matching Xbox 360 floating tile shadow depth
+    const float pads[5]   = { 14.0f, 10.0f, 7.0f, 4.0f, 2.0f };
+    const unsigned alp[5] = { 16,    24,    32,   40,   48 };
+    for (int i = 0; i < 5; ++i) {
+        float p = pads[i];
+        Rect(x - p * 0.45f, y + p * 0.65f, w + p * 0.9f, h + p * 0.55f, ARGB(alp[i], 0, 0, 0));
+    }
 }
 
 void GfxContext::GradV(float x, float y, float w, float h, DWORD top_col, DWORD bot_col, int steps) {
@@ -155,86 +227,65 @@ void GfxContext::TextUtf8(float x, float y, float w, float h, const char* utf8, 
     XuiDrawText(dc, wide, style, 0, &r);
 }
 
-void GfxContext::Glyph(const char* name, float cx, float cy, float sz, DWORD fg, DWORD bg_cut) {
-    float r = sz * 0.5f;
-    if (strcmp(name, "disc") == 0) {
-        Rect(cx - r * 0.8f, cy - r * 0.8f, r * 1.6f, r * 1.6f, fg);
-        Rect(cx - r * 0.35f, cy - r * 0.95f, r * 0.7f, r * 1.9f, fg);
-        Rect(cx - r * 0.95f, cy - r * 0.35f, r * 1.9f, r * 0.7f, fg);
-        Rect(cx - r * 0.32f, cy - r * 0.32f, r * 0.64f, r * 0.64f, bg_cut);
-    } else if (strcmp(name, "gamepad") == 0) {
-        Rect(cx - r * 0.95f, cy - r * 0.45f, r * 1.9f, r * 0.85f, fg);
-        Rect(cx - r * 0.95f, cy + r * 0.1f, r * 0.55f, r * 0.45f, fg);
-        Rect(cx + r * 0.4f, cy + r * 0.1f, r * 0.55f, r * 0.45f, fg);
-        Rect(cx - r * 0.55f, cy - r * 0.12f, r * 0.25f, r * 0.25f, bg_cut);
-        Rect(cx + r * 0.35f, cy - r * 0.22f, r * 0.22f, r * 0.22f, bg_cut);
-        Rect(cx + r * 0.16f, cy + r * 0.02f, r * 0.22f, r * 0.22f, bg_cut);
-    } else if (strcmp(name, "bag") == 0) {
-        Rect(cx - r * 0.75f, cy - r * 0.38f, r * 1.5f, r * 1.25f, fg);
-        RectOutline(cx - r * 0.38f, cy - r * 0.85f, r * 0.76f, r * 0.55f, (r * 0.16f > 2.0f) ? r * 0.16f : 2.0f, fg);
-    } else if (strcmp(name, "clock") == 0) {
-        float t = (r * 0.18f > 2.5f) ? r * 0.18f : 2.5f;
-        RectOutline(cx - r * 0.85f, cy - r * 0.85f, r * 1.7f, r * 1.7f, t, fg);
-        Rect(cx - t * 0.5f, cy - r * 0.52f, t, r * 0.6f, fg);
-        Rect(cx, cy - t * 0.5f, r * 0.45f, t, fg);
-    } else if (strcmp(name, "grid") == 0) {
-        float g = r * 0.22f;
-        float s = r * 0.78f;
-        Rect(cx - s - g * 0.5f, cy - s - g * 0.5f, s, s, fg);
-        Rect(cx + g * 0.5f, cy - s - g * 0.5f, s, s, fg);
-        Rect(cx - s - g * 0.5f, cy + g * 0.5f, s, s, fg);
-        Rect(cx + g * 0.5f, cy + g * 0.5f, s, s, fg);
-    } else if (strcmp(name, "console") == 0) {
-        Rect(cx - r * 0.48f, cy - r * 0.92f, r * 0.96f, r * 1.84f, fg);
-        Rect(cx - r * 0.18f, cy - r * 0.36f, r * 0.36f, r * 0.36f, bg_cut);
-    } else if (strcmp(name, "hdd") == 0) {
-        float t = (r * 0.18f > 2.5f) ? r * 0.18f : 2.5f;
-        RectOutline(cx - r * 0.92f, cy - r * 0.55f, r * 1.84f, r * 1.1f, t, fg);
-        Rect(cx - r * 0.6f, cy + r * 0.08f, r * 0.75f, t, fg);
-        Rect(cx + r * 0.38f, cy - r * 0.05f, r * 0.28f, r * 0.28f, fg);
-    } else if (strcmp(name, "power") == 0) {
-        float t = (r * 0.2f > 2.5f) ? r * 0.2f : 2.5f;
-        RectOutline(cx - r * 0.78f, cy - r * 0.68f, r * 1.56f, r * 1.56f, t, fg);
-        Rect(cx - r * 0.28f, cy - r * 0.78f, r * 0.56f, r * 0.48f, bg_cut);
-        Rect(cx - t * 0.55f, cy - r * 0.95f, t * 1.1f, r * 0.92f, fg);
-    } else if (strcmp(name, "layout") == 0) {
-        Rect(cx - r * 0.9f, cy - r * 0.8f, r * 0.78f, r * 1.6f, fg);
-        Rect(cx + r * 0.06f, cy - r * 0.8f, r * 0.84f, r * 0.72f, fg);
-        Rect(cx + r * 0.06f, cy + r * 0.08f, r * 0.84f, r * 0.72f, fg);
-    } else if (strcmp(name, "edit") == 0) {
-        Rect(cx - r * 0.8f, cy + r * 0.55f, r * 1.6f, r * 0.28f, fg);
-        Rect(cx - r * 0.55f, cy - r * 0.1f, r * 1.1f, r * 0.45f, fg);
-        Rect(cx - r * 0.15f, cy - r * 0.65f, r * 0.7f, r * 0.55f, fg);
-    } else if (strcmp(name, "wifi") == 0) {
-        Rect(cx - r * 0.85f, cy - r * 0.65f, r * 1.7f, r * 0.24f, fg);
-        Rect(cx - r * 0.55f, cy - r * 0.18f, r * 1.1f, r * 0.24f, fg);
-        Rect(cx - r * 0.22f, cy + r * 0.28f, r * 0.44f, r * 0.44f, fg);
-    } else if (strcmp(name, "video") == 0 || strcmp(name, "play") == 0) {
-        Rect(cx - r * 0.85f, cy - r * 0.55f, r * 1.25f, r * 1.1f, fg);
-        Rect(cx + r * 0.5f, cy - r * 0.35f, r * 0.38f, r * 0.7f, fg);
-    } else if (strcmp(name, "music") == 0) {
-        Rect(cx - r * 0.7f, cy + r * 0.25f, r * 0.55f, r * 0.52f, fg);
-        Rect(cx - r * 0.28f, cy - r * 0.8f, r * 0.18f, r * 1.25f, fg);
-        Rect(cx - r * 0.28f, cy - r * 0.8f, r * 0.9f, r * 0.26f, fg);
-        Rect(cx + r * 0.44f, cy - r * 0.65f, r * 0.18f, r * 1.15f, fg);
-        Rect(cx + r * 0.08f, cy + r * 0.1f, r * 0.54f, r * 0.52f, fg);
-    } else if (strcmp(name, "gear") == 0 || strcmp(name, "sliders") == 0 || strcmp(name, "wrench") == 0) {
-        Rect(cx - r * 0.72f, cy - r * 0.72f, r * 1.44f, r * 1.44f, fg);
-        Rect(cx - r * 0.95f, cy - r * 0.24f, r * 1.9f, r * 0.48f, fg);
-        Rect(cx - r * 0.24f, cy - r * 0.95f, r * 0.48f, r * 1.9f, fg);
-        Rect(cx - r * 0.32f, cy - r * 0.32f, r * 0.64f, r * 0.64f, bg_cut);
-    } else if (strcmp(name, "back") == 0) {
-        Rect(cx - r * 0.85f, cy - r * 0.15f, r * 1.7f, r * 0.3f, fg);
-        Rect(cx - r * 0.85f, cy - r * 0.55f, r * 0.32f, r * 1.1f, fg);
-    } else {
-        RectOutline(cx - r * 0.75f, cy - r * 0.75f, r * 1.5f, r * 1.5f, (r * 0.2f > 2.5f) ? r * 0.2f : 2.5f, fg);
-        Rect(cx - r * 0.25f, cy - r * 0.25f, r * 0.5f, r * 0.5f, fg);
+void GfxContext::DrawIconCode(WCHAR cp, float cx, float cy, float size, DWORD color, bool shadow) {
+    if (!icons_ready) return;
+    IconSize bucket = ICON_52;
+    float base_sz = 52.0f;
+    if (size <= 23.0f)      { bucket = ICON_20; base_sz = 20.0f; }
+    else if (size <= 32.0f) { bucket = ICON_26; base_sz = 26.0f; }
+    else if (size <= 45.0f) { bucket = ICON_38; base_sz = 38.0f; }
+    else if (size <= 60.0f) { bucket = ICON_52; base_sz = 52.0f; }
+    else if (size <= 76.0f) { bucket = ICON_68; base_sz = 68.0f; }
+    else                    { bucket = ICON_84; base_sz = 84.0f; }
+
+    HXUIFONT font = icon_fonts[bucket];
+    if (!font) return;
+
+    WCHAR txt[2];
+    txt[0] = cp;
+    txt[1] = 0;
+
+    float box = base_sz * 1.6f;
+    DWORD style = XUI_FONT_STYLE_SINGLE_LINE | XUI_FONT_STYLE_NO_WORDWRAP | XUI_FONT_STYLE_CENTER_ALIGN | XUI_FONT_STYLE_VERTICAL_CENTER;
+
+    XuiSelectFont(dc, font);
+    if (shadow) {
+        SetIdentityXForm(dc, cx - box * 0.5f + 1.0f, cy - box * 0.5f + 2.0f);
+        XuiSetColorFactor(dc, ARGB(((color >> 24) & 0xFF) / 3, 0, 0, 0));
+        XUIRect sr(0.0f, 0.0f, box, box);
+        XuiDrawText(dc, txt, style, 0, &sr);
     }
+    SetIdentityXForm(dc, cx - box * 0.5f, cy - box * 0.5f);
+    XuiSetColorFactor(dc, color);
+    XUIRect r(0.0f, 0.0f, box, box);
+    XuiDrawText(dc, txt, style, 0, &r);
+}
+
+void GfxContext::Glyph(const char* name, float cx, float cy, float sz, DWORD fg, DWORD bg_cut) {
+    (void)bg_cut;
+    if (icons_ready) {
+        DrawIconCode(CodepointForGlyph(name), cx, cy, sz, fg, true);
+        return;
+    }
+    // Minimal fallback if icons.ttf were ever missing
+    float r = sz * 0.4f;
+    RectOutline(cx - r, cy - r, r * 2.0f, r * 2.0f, 2.5f, fg);
 }
 
 void GfxContext::ButtonPill(float x, float y, const char* btn, const char* label, DWORD pill_color, DWORD text_color) {
-    float bw = (strlen(btn) <= 1) ? 26.0f : (strlen(btn) == 2 ? 38.0f : 62.0f);
-    Rect(x, y + 3.0f, bw, 24.0f, pill_color);
-    TextUtf8(x, y + 2.0f, bw, 25.0f, btn, FONT_15B, ARGB(255, 16, 20, 16), ALIGN_CENTER, false);
-    TextUtf8(x + bw + 7.0f, y, 165.0f, 30.0f, label, FONT_15, text_color, ALIGN_LEFT, true);
+    bool is_face = (strlen(btn) == 1 && (btn[0] == 'A' || btn[0] == 'B' || btn[0] == 'X' || btn[0] == 'Y'));
+    if (is_face && icons_ready) {
+        // Authentic circular Xbox 360 face button using Phosphor filled circle (0xE18A)
+        float cx = x + 15.0f;
+        float cy = y + 15.0f;
+        DrawIconCode(0xE18A, cx, cy, 26.0f, pill_color, true);
+        TextUtf8(cx - 14.0f, y - 1.0f, 28.0f, 30.0f, btn, FONT_15B, ARGB(255, 255, 255, 255), ALIGN_CENTER, true);
+        TextUtf8(x + 36.0f, y, 165.0f, 30.0f, label, FONT_15, text_color, ALIGN_LEFT, true);
+    } else {
+        float bw = (strlen(btn) <= 2) ? 36.0f : 62.0f;
+        Rect(x, y + 4.0f, bw, 22.0f, ARGB(175, 42, 46, 52));
+        RectOutline(x, y + 4.0f, bw, 22.0f, 1.0f, ARGB(190, 210, 216, 222));
+        TextUtf8(x, y + 3.0f, bw, 23.0f, btn, FONT_13, ARGB(255, 255, 255, 255), ALIGN_CENTER, false);
+        TextUtf8(x + bw + 7.0f, y, 165.0f, 30.0f, label, FONT_15, text_color, ALIGN_LEFT, true);
+    }
 }
