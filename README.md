@@ -1,35 +1,52 @@
 # metro360-redux
 
-Мод для **стокового дашборда Xbox 360 Metro (`2.0.17559.0`)** под консоли с **RGH / JTAG / BadUpdate (Freeboot)** без перепрошивки NAND.
+**English** | [Русский](README_RU.md)
 
-## Цели проекта
-- Убрать рекламу и нерабочие онлайн-плитки Xbox Live с главного экрана стокового `dash.xex`.
-- Добавить настраиваемый **каталог / магазин без Xbox Live** (поддержка открытых архивов и сторонних JSON-манифестов, по аналогии с современными альтернативными дашбордами).
-- Аккуратно расширить функциональность родного Metro-интерфейса с сохранением его скорости и внешнего вида.
+A clean-room mod suite for the **stock Xbox 360 Metro Dashboard (`2.0.17559.0`)** targeting **RGH / JTAG / BadUpdate (Freeboot)** consoles — completely in memory, with **zero NAND/flash modifications**.
 
-## Структура репозитория
-- [`plugin/`](plugin/README.md) — системный **DashLaunch-плагин** (`.xex`), ставящий хуки в оперативной памяти при загрузке `dash.xex` `2.0.17559.0` (без изменения файлов во flash/NAND) и поднимающий встроенный **LayoutSync-сервер** (`TCP/UDP 36088`, без XBDM, строго ограничен `metro360:\`).
-- [`editor_app/`](editor_app/) — нативный **60 FPS редактор макета прямо на Xbox 360** (`MetroLayoutEditor.xex`, D3D9 + XuiRender + OpenSans Cyrillic): управление с геймпада, все 6 XUR8-шаблонов, 68 иконок, 22 действия, сканер `.xex` с HDD, системная клавиатура `XShowKeyboardUI` и генерация `512×512` JPEG-превью прямо на консоли.
-- [`studio/`](studio/) — кроссплатформенное десктоп-приложение **Metro360 Studio** (C# + Avalonia 11 + SkiaSharp, `.NET 10`) для визуального создания макетов, автопоиска Xbox 360 в сети и прямой синхронизации пресетов.
-- [`tools/`](tools/) — девелоперский XBDM-клиент (`xbdm_ctl.py`) для отладки и деплоя самого плагина.
-- [`store_app/`](store_app/README.md) — отдельное **приложение каталога/магазина** (`.xex`), запускаемое с кастомной плитки дашборда.
-- [`proxy/`](proxy/README.md) — опциональный лёгкий **HTTP → TLS 1.3 прокси** для обхода ограничения TLS 1.0 в сетевом стеке `XHttp` Xbox 360.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — архитектура мода, устройство плиток Metro `17559` и безопасный цикл тестирования.
+For a full list of implemented and planned capabilities, see **[FEATURES.md](FEATURES.md)**.
 
-## Редактор макета (Metro360 Studio + Настройки Xbox 360)
-- **На ПК (Win / Linux / macOS):** соберите один `.exe` через `studio/build_release.ps1` (получится `studio/dist/Metro360Studio.exe`, не требует Python или браузера).
-  - **Автопоиск Xbox 360** по UDP-broadcast на порту `36088` — IP вводить не обязательно.
-  - **Работа без XBDM:** плагин открывает отдельный изолированный протокол `TCP/UDP 36088`, который может менять **только** файлы макета внутри `metro360:\` (`dashhome.xml`, `layouts.xml`, `layouts/*.xml`, `previews/*.jpg`) и не имеет доступа к другим файлам или памяти консоли.
-  - **Офлайн-режим:** кнопка «На USB» выгружает готовый набор `Plugins\metro360\...`.
-- **Прямо на Xbox 360:** в разделе **Настройки → Макет дашборда** отображаются карточки-превью всех пресетов. Выбор карточки запускает `@layout:<имя>.xml`, безопасно копирует макет в `metro360:\dashhome.xml` и быстро перезагружает `dash.xex`.
+## Overview
 
-## Требования
-- **Консоль:** Xbox 360 с RGH / JTAG или BadUpdate (Freeboot) и установленным DashLaunch.
-- **Сборка `.xex`:** локально установленный Xbox 360 XDK (переменная окружения `$(XEDK)`).
-- **Для прокси (опционально):** Go / Rust / Python / Cloudflare Worker на домашнем ПК или VPS.
+`metro360-redux` preserves the native speed, look, and feel of the official Xbox 360 Metro UI while replacing dead Xbox Live tiles and ads with a customizable home layout, custom games/apps integration directly inside the stock library pages, console-wide accent color theming, and seamless editing tools both on the console and from a desktop PC.
 
-## Лицензия и чистая разработка
-Проект распространяется под лицензией [MIT](LICENSE) и содержит **только собственный исходный код и документацию**. В репозиторий **не включаются**:
-- бинарные файлы Microsoft (`dash.xex`, `*.lex`, `*.xzp`, `*.xtt`, дампы `$SystemUpdate`);
-- заголовки, библиотеки и инструменты Xbox 360 XDK;
-- ссылки на коммерческий контент, защищённый авторским правом (клиент каталога работает с настраиваемым пользователем URL).
+## Repository Structure
+
+- [`plugin/`](plugin/README.md) — System **DashLaunch plugin** (`metro360-redux.xex`) that installs in-memory PowerPC hooks when `dash.xex 2.0.17559.0` loads, injects custom games/apps and accent colors, and hosts an isolated `LayoutSync` server (`TCP/UDP 36088`).
+- [`editor_app/`](editor_app/) — Native **60 FPS on-console editor** (`MetroLayoutEditor.xex`, D3D9 + XuiRender) for editing layouts, accent colors, and the Games/Apps library with a controller.
+- [`studio/`](studio/) — Cross-platform desktop companion **Metro360 Studio** (C# + Avalonia 11 + SkiaSharp, `.NET 10`) for visual WYSIWYG layout editing, cover search, and live sync over LAN without XBDM.
+- [`store_app/`](store_app/README.md) — Planned standalone **Metro-style catalog/store client** (`.xex`) supporting user-configured JSON catalogs.
+- [`tools/`](tools/) — Developer XBDM utility (`xbdm_ctl.py`) used for debugging and deploying builds during development.
+
+## Requirements
+
+- **Console:** Xbox 360 with RGH / JTAG or BadUpdate (Freeboot) and DashLaunch installed.
+- **Xbox 360 builds (`.xex`):** Locally installed Xbox 360 XDK with `$(XEDK)` environment variable configured.
+- **Desktop Studio:** `.NET 10` SDK (or run the compiled standalone executable from `studio/build_release.ps1`).
+
+## Quick Start
+
+1. **Build the plugin and on-console editor** (requires `$(XEDK)`):
+   ```powershell
+   .\plugin\build.ps1
+   .\editor_app\build.ps1
+   ```
+2. **Deploy to console HDD:**
+   - Copy `plugin\Build\metro360-redux.xex` to `Hdd1:\Plugins\metro360-redux.xex`.
+   - Copy `editor_app\Build\MetroLayoutEditor.xex` to `Hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex` (along with runtime assets from `editor_app\assets\`).
+   - Add the plugin in `launch.ini`:
+     ```ini
+     [Plugins]
+     plugin1 = Hdd1:\Plugins\metro360-redux.xex
+     ```
+3. **Optional — build Metro360 Studio** (Windows / Linux / macOS):
+   ```powershell
+   .\studio\build_release.ps1
+   ```
+
+## License & Clean-Room Policy
+
+Released under the [MIT License](LICENSE). This repository contains **only original source code and documentation** and intentionally excludes:
+- Microsoft binaries (`dash.xex`, `*.lex`, `*.xzp`, `*.xtt`, `$SystemUpdate` dumps);
+- Xbox 360 XDK headers, libraries, and tools;
+- copyrighted content or commercial catalog links.

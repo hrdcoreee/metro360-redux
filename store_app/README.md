@@ -1,16 +1,19 @@
-# store_app — автономный клиент каталога/магазина (`.xex`)
+# store_app — Standalone Catalog / Store Client (`.xex`)
 
-Отдельное лёгкое приложение для Xbox 360 (в стиле родного Metro UI), которое запускается по нажатию на плитку из [`plugin/`](../plugin/README.md) и возвращается обратно в стоковый дашборд при выходе.
+A planned lightweight Xbox 360 application (styled after native Metro UI) launched from a custom dashboard tile via [`plugin/`](../plugin/README.md) and returning cleanly to stock `dash.xex` on exit.
 
-## Зачем отдельное `.xex` вместо взлома `Dash.MP.*`
-Встроенные модули Xbox Live Marketplace (`Dash.MP.*`) жёстко завязаны на авторизацию `SignedInToLive`, токены Kerberos/`XAuth`, формат ответов `catalog.xboxlive.com` и DRM-подписи. Своё `.xex`-приложение даёт:
-- полный контроль над интерфейсом, поиском и категориями;
-- прямую загрузку с прогресс-баром и проверкой SHA-256;
-- независимость от мёртвых протоколов Xbox Live;
-- работу с любым совместимым JSON-каталогом (настраивается пользователем в локальном `catalog.json` / `config.ini`).
+## Why a Standalone `.xex` Instead of Patching `Dash.MP.*`
 
-## Формат каталога
-См. шаблон [`catalog.example.json`](catalog.example.json). По умолчанию предполагаются только открытые/homebrew источники или собственный индекс пользователя.
+The built-in Xbox Live Marketplace modules (`Dash.MP.*`) are tightly coupled to `SignedInToLive`, Kerberos/`XAuth` tokens, legacy `catalog.xboxlive.com` payloads, and DRM signatures. A dedicated `.xex` client provides:
+- full control over UI, search, and categories;
+- direct downloads with progress bar and SHA-256 verification;
+- zero dependency on retired Xbox Live protocols;
+- compatibility with any user-configured JSON catalog (`catalog.json` / `config.ini`).
 
-## Сборка
-Собирается локально с использованием вашего Xbox 360 XDK (`$(XEDK)`).
+## Catalog Format
+
+See [`catalog.example.json`](catalog.example.json). Only open/homebrew sources or a user-maintained index are intended.
+
+## Build
+
+Built locally using your Xbox 360 XDK (`$(XEDK)`).
