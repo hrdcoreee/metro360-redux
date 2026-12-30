@@ -28,6 +28,8 @@ Complete feature breakdown for **metro360-redux**.
 
 ## On-Console Native Editor (`editor_app/` — `MetroLayoutEditor.xex`)
 
+> **Note:** While this on-console editor works for quick adjustments with a controller, it is more limited than **Metro360 Studio** on PC. For full layout, cover, and library management, **Metro360 Studio** is easier and recommended.
+
 - **Native 60 FPS Metro UI:** Built with Direct3D 9 + `XuiRender`, SIL OFL OpenSans (full Cyrillic support), and MIT Phosphor Fill vector icons.
 - **Complete layout editing with a controller:**
   - All **6 XUR8 grid templates** with live animated focus scaling and authentic Metro sheen/shadow rendering.

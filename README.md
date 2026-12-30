@@ -18,6 +18,8 @@ For a full list of implemented and planned capabilities, see **[FEATURES.md](FEA
 - [`store_app/`](store_app/README.md) — Planned standalone **Metro-style catalog/store client** (`.xex`) supporting user-configured JSON catalogs.
 - [`tools/`](tools/) — Developer XBDM utility (`xbdm_ctl.py`) used for debugging and deploying builds during development.
 
+> **Note:** A layout editor is available directly on the console (`MetroLayoutEditor.xex`) for quick tweaks, but it is more limited and less convenient than **Metro360 Studio** on PC. Using **Metro360 Studio** is easier and recommended for full layout and library editing.
+
 ## Requirements
 
 - **Console:** Xbox 360 with RGH / JTAG or BadUpdate (Freeboot) and DashLaunch installed.
