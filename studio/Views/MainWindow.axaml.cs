@@ -1441,8 +1441,9 @@ public partial class MainWindow : Window
                 {
                     try
                     {
-                        LibSearchStatus.Text = Loc.T("Скачивание и обработка 512×512...", "Downloading & formatting 512×512...");
-                        var jpg = await _covers.DownloadAndFormatTileCoverAsync(captured.ImageUrl, captured.IsFullWraparound, _accentHex);
+                        var sizeLabel = it.Kind == "app" ? "512×512" : "438×600";
+                        LibSearchStatus.Text = Loc.T($"Скачивание и обработка {sizeLabel}...", $"Downloading & formatting {sizeLabel}...");
+                        var jpg = await _covers.DownloadAndFormatTileCoverAsync(captured.ImageUrl, captured.IsFullWraparound, _accentHex, kind: it.Kind);
                         it.CoverFile = _store.SaveCoverBytes(it.Id, jpg);
                         if (string.IsNullOrWhiteSpace(it.TitleId) && !string.IsNullOrWhiteSpace(captured.TitleId))
                             it.TitleId = captured.TitleId;
@@ -1496,17 +1497,10 @@ public partial class MainWindow : Window
                 var best = found.FirstOrDefault();
                 if (best != null)
                 {
-                    var jpg = await _covers.DownloadAndFormatTileCoverAsync(best.ImageUrl, best.IsFullWraparound, _accentHex);
+                    var jpg = await _covers.DownloadAndFormatTileCoverAsync(best.ImageUrl, best.IsFullWraparound, _accentHex, kind: it.Kind);
                     it.CoverFile = _store.SaveCoverBytes(it.Id, jpg);
                     if (string.IsNullOrWhiteSpace(it.TitleId) && !string.IsNullOrWhiteSpace(best.TitleId))
                         it.TitleId = best.TitleId;
-                    done++;
-                }
-                else if (it.Kind == "app")
-                {
-                    var glyph = Catalog.GlyphForSlot(new DashSlot { Icon = it.IconPath });
-                    var jpg = CoverSearchService.RenderIconTileJpeg(it.Title, glyph, _accentHex);
-                    it.CoverFile = _store.SaveCoverBytes(it.Id, jpg);
                     done++;
                 }
             }
@@ -1533,7 +1527,7 @@ public partial class MainWindow : Window
         try
         {
             var raw = await File.ReadAllBytesAsync(files[0].Path.LocalPath);
-            var jpg = CoverSearchService.FormatImageAsTileCover(raw, cropXboxFrontCover: false, _accentHex);
+            var jpg = CoverSearchService.FormatImageAsTileCover(raw, cropXboxFrontCover: false, _accentHex, kind: it.Kind);
             it.CoverFile = _store.SaveCoverBytes(it.Id, jpg);
             _store.SaveLibrary(_library);
             RenderLibraryView();

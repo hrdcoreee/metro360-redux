@@ -53,6 +53,49 @@ inline bool WriteU32(ULONG addr, ULONG value) {
     return true;
 }
 
+inline bool WriteWords(ULONG addr, const ULONG* values, size_t count) {
+    if (count == 0 || !values) {
+        return false;
+    }
+    if (!MmIsAddressValid(reinterpret_cast<void*>(addr)) ||
+        !MmIsAddressValid(reinterpret_cast<void*>(addr + static_cast<ULONG>(count * 4 - 1)))) {
+        return false;
+    }
+    volatile ULONG* p = reinterpret_cast<volatile ULONG*>(addr);
+    for (size_t i = 0; i < count; ++i) {
+        p[i] = values[i];
+    }
+    FlushIcache(reinterpret_cast<void*>(addr), count * 4);
+    return true;
+}
+
+inline bool VerifyBytes4(ULONG addr, const BYTE expected[4]) {
+    if (!MmIsAddressValid(reinterpret_cast<void*>(addr)) ||
+        !MmIsAddressValid(reinterpret_cast<void*>(addr + 3))) {
+        return false;
+    }
+    const volatile BYTE* p = reinterpret_cast<const volatile BYTE*>(addr);
+    for (int i = 0; i < 4; ++i) {
+        if (p[i] != expected[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool WriteBytes4(ULONG addr, const BYTE patch[4]) {
+    if (!MmIsAddressValid(reinterpret_cast<void*>(addr)) ||
+        !MmIsAddressValid(reinterpret_cast<void*>(addr + 3))) {
+        return false;
+    }
+    volatile BYTE* p = reinterpret_cast<volatile BYTE*>(addr);
+    for (int i = 0; i < 4; ++i) {
+        p[i] = patch[i];
+    }
+    FlushIcache(reinterpret_cast<void*>(addr), 4);
+    return true;
+}
+
 inline void EmitLoadAbsReg(ULONG*& out, ULONG reg, ULONG value) {
     const ULONG hi = (value >> 16) & 0xFFFF;
     const ULONG lo = value & 0xFFFF;

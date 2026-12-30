@@ -125,6 +125,21 @@ const ULONG kPatNavLocalGate   = 0x4BFFFFD4u;  // b -0x2C (unconditional jump to
 const ULONG kExpLaunchLocGate  = 0x41820198u;
 const ULONG kPatLaunchLocGate  = 0x60000000u;  // nop
 
+// Live-verified embedded Lua 5.1 bytecode patches in dash.xex RAM (unaligned addresses!).
+// 1) DataSet.Library GetPage pc=56: skip `v.title = nil` for non-built-in apps (Category != 0).
+const ULONG kAddrLuaKeepAppTitle  = 0x92F96046u;
+const BYTE  kExpLuaKeepAppTitle[4] = { 0x8Bu, 0xC6u, 0x02u, 0x09u };  // SETTABLE 8, 'title', nil
+const BYTE  kPatLuaKeepAppTitle[4] = { 0x80u, 0x06u, 0xC0u, 0x16u };  // JMP -> 85 (sBx=28)
+
+// 2) Marketplace.GameLibrary ConvertToLibraryItem pc=10: seed boxart (R6) from content.boxart (SlotImage).
+const ULONG kAddrLuaBoxartFromImg  = 0x92FB7943u;
+const BYTE  kExpLuaBoxartFromImg[4] = { 0x00u, 0x01u, 0x41u, 0x81u };  // LOADK R6, ''
+const BYTE  kPatLuaBoxartFromImg[4] = { 0x00u, 0xC7u, 0xC1u, 0x86u };  // GETTABLE 6, R1, K[31]='boxart'
+
+// 3) LuaTitleInfo property getter "SlotImage" strcmp site (alias "boxart" -> t+536).
+const ULONG kAddrSlotImageCmp      = 0x928AE628u;
+const ULONG kExpSlotImageCmp[4]    = { 0x3D609212u, 0x7FC3F378u, 0x388B6A40u, 0x4BAC29A5u };
+
 const char* kPluginDeviceDir   = "\\Device\\Harddisk0\\Partition1\\Plugins\\metro360";
 const char* kHddRootDevice     = "\\Device\\Harddisk0\\Partition1";
 const char* kUsb0RootDevice    = "\\Device\\Mass0";
@@ -174,6 +189,7 @@ __declspec(noinline) static void Trampoline_TitleLaunch()       { EMIT_NOP_24();
 __declspec(noinline) static void Trampoline_LaunchContent()     { EMIT_NOP_24(); }
 __declspec(noinline) static void Trampoline_StartMetaTask()     { EMIT_NOP_24(); }
 __declspec(noinline) static void Trampoline_FinishMetaTask()    { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_MatchBoxart()       { EMIT_NOP_24(); }
 #pragma optimize("", on)
 
 static void PluginLog(const char* fmt, ...) {
@@ -783,6 +799,13 @@ static void Hook_EnumDeviceContent(void* mgr, void* devInfo, DWORD flags) {
               inj_games, inj_apps, total_after);
 }
 
+static int Hook_MatchSlotOrBoxart(const char* key) {
+    if (!key) return 1;
+    if (strcmp(key, "SlotImage") == 0) return 0;
+    if (strcmp(key, "boxart") == 0) return 0;
+    return 1;
+}
+
 static bool ApplyTitleCustomizations(void* ti, const char* marker, bool allow_fallback_icon) {
     if (!ti || !MmIsAddressValid(ti) || !MmIsAddressValid(static_cast<BYTE*>(ti) + 9308 + 127)) {
         return false;
@@ -803,16 +826,10 @@ static bool ApplyTitleCustomizations(void* ti, const char* marker, bool allow_fa
         metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 9308), 64, custom_name);
     }
 
-    // Apply downloaded cover URI (or fallback native icon for injected .xex items without a cover).
+    // Separate boxart (SlotImage @ t+536) from thumbnail (ImagePath @ vtable[2](ti)).
     WCHAR cov_uri[260];
     bool has_cover = metro360::ResolveCoverUriForTitle(tid, marker, cov_uri);
-    const bool set_image = has_cover || (allow_fallback_icon && is_marker);
-    if (set_image) {
-        if (!has_cover) {
-            metro360::LibWcsCopySafe(
-                cov_uri, 260,
-                is_app ? L"common://ico_64x_Apps.png" : L"common://ico_64x_controller.png");
-        }
+    if (has_cover) {
         metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 536), 260, cov_uri);
 
         void** vt = *reinterpret_cast<void***>(t);
@@ -823,6 +840,34 @@ static bool ApplyTitleCustomizations(void* ti, const char* marker, bool allow_fa
             if (img_dst && MmIsAddressValid(img_dst) && MmIsAddressValid(img_dst + 259)) {
                 metro360::LibWcsCopySafe(img_dst, 260, cov_uri);
                 t[1069] = 1;  // bHasImagePath = TRUE (instant ready, skips 10s wait!)
+            }
+        }
+    } else {
+        // Clear SlotImage so content.boxart returns nil (prevents stretched icons/thumbnails in img_0).
+        *reinterpret_cast<WCHAR*>(t + 536) = 0;
+
+        WCHAR icon_uri[260];
+        bool set_thumb = false;
+        if (is_app) {
+            if (!metro360::FindIconUriByMarker(marker, icon_uri)) {
+                metro360::LibWcsCopySafe(icon_uri, 260, L"common://ico_64x_Apps.png");
+            }
+            set_thumb = true;
+        } else if (allow_fallback_icon && is_marker) {
+            metro360::LibWcsCopySafe(icon_uri, 260, L"common://ico_64x_controller.png");
+            set_thumb = true;
+        }
+
+        if (set_thumb) {
+            void** vt = *reinterpret_cast<void***>(t);
+            if (vt && MmIsAddressValid(vt) && MmIsAddressValid(vt + 2) && vt[2] &&
+                MmIsAddressValid(vt[2])) {
+                TitleGetImagePathVFn get_img_buf = reinterpret_cast<TitleGetImagePathVFn>(vt[2]);
+                LPWSTR img_dst = get_img_buf(ti);
+                if (img_dst && MmIsAddressValid(img_dst) && MmIsAddressValid(img_dst + 259)) {
+                    metro360::LibWcsCopySafe(img_dst, 260, icon_uri);
+                    t[1069] = 1;
+                }
             }
         }
     }
@@ -1119,8 +1164,52 @@ static bool InstallDashHooks() {
     }
     PluginLog("dash hook FinishMetaTask @ 0x%08lX: %s", addr_fmt, ok_fmt ? "OK" : "SIGNATURE_MISMATCH");
 
+    bool ok_lua_title = false;
+    if (metro360::VerifyBytes4(kAddrLuaKeepAppTitle, kExpLuaKeepAppTitle)) {
+        ok_lua_title = metro360::WriteBytes4(kAddrLuaKeepAppTitle, kPatLuaKeepAppTitle);
+    }
+    PluginLog("patch Lua KeepAppTitle @ 0x%08lX: %s", kAddrLuaKeepAppTitle,
+              ok_lua_title ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_lua_boxart = false;
+    if (metro360::VerifyBytes4(kAddrLuaBoxartFromImg, kExpLuaBoxartFromImg)) {
+        ok_lua_boxart = metro360::WriteBytes4(kAddrLuaBoxartFromImg, kPatLuaBoxartFromImg);
+    }
+    PluginLog("patch Lua BoxartFromSlotImage @ 0x%08lX: %s", kAddrLuaBoxartFromImg,
+              ok_lua_boxart ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_slot = false;
+    ULONG slot_cmp_addr = 0;
+    if (metro360::VerifyWords(kAddrSlotImageCmp, kExpSlotImageCmp, 4)) {
+        slot_cmp_addr = kAddrSlotImageCmp;
+    } else if (metro360::VerifyWords(kAddrSlotImageCmp + 0xA00u, kExpSlotImageCmp, 4)) {
+        slot_cmp_addr = kAddrSlotImageCmp + 0xA00u;
+    } else if (metro360::VerifyWords(kAddrSlotImageCmp - 0xA00u, kExpSlotImageCmp, 4)) {
+        slot_cmp_addr = kAddrSlotImageCmp - 0xA00u;
+    }
+    if (slot_cmp_addr != 0) {
+        const ULONG tr = reinterpret_cast<ULONG>(Trampoline_MatchBoxart);
+        const ULONG fn = reinterpret_cast<ULONG>(Hook_MatchSlotOrBoxart);
+        ULONG stub[5];
+        stub[0] = 0x7FC3F378u;                                  // mr r3, r30
+        stub[1] = 0x3D600000u | ((fn >> 16) & 0xFFFFu);         // lis r11, hi(fn)
+        stub[2] = 0x616B0000u | (fn & 0xFFFFu);                 // ori r11, r11, lo(fn)
+        stub[3] = 0x7D6903A6u;                                  // mtctr r11
+        stub[4] = 0x4E800420u;                                  // bctr (tail-call returns to cmpwi r3, 0)
+        if (metro360::WriteWords(tr, stub, 5)) {
+            ULONG call_stub[4];
+            call_stub[0] = 0x3D600000u | ((tr >> 16) & 0xFFFFu);
+            call_stub[1] = 0x616B0000u | (tr & 0xFFFFu);
+            call_stub[2] = 0x7D6903A6u;
+            call_stub[3] = 0x4E800421u;                         // bctrl -> LR = slot_cmp_addr + 16
+            ok_slot = metro360::WriteWords(slot_cmp_addr, call_stub, 4);
+        }
+    }
+    PluginLog("hook SlotImage/boxart @ 0x%08lX: %s", slot_cmp_addr ? slot_cmp_addr : kAddrSlotImageCmp,
+              ok_slot ? "OK" : "FAIL");
+
     return ok_load || ok_exec || ok_nav || ok_launch || ok_dsb || ok_dgb || ok_dcf || ok_dpl1 || ok_dpl2 ||
-           ok_enum || ok_add || ok_tl || ok_lc || ok_smt || ok_fmt;
+           ok_enum || ok_add || ok_tl || ok_lc || ok_smt || ok_fmt || ok_lua_title || ok_lua_boxart || ok_slot;
 }
 
 static DWORD WINAPI MonitorThread(LPVOID) {
@@ -1156,7 +1245,8 @@ static DWORD WINAPI MonitorThread(LPVOID) {
         reinterpret_cast<ULONG>(Trampoline_TitleLaunch),
         reinterpret_cast<ULONG>(Trampoline_LaunchContent),
         reinterpret_cast<ULONG>(Trampoline_StartMetaTask),
-        reinterpret_cast<ULONG>(Trampoline_FinishMetaTask)
+        reinterpret_cast<ULONG>(Trampoline_FinishMetaTask),
+        reinterpret_cast<ULONG>(Trampoline_MatchBoxart)
     };
     (void)keep_t;
 
@@ -1165,7 +1255,7 @@ static DWORD WINAPI MonitorThread(LPVOID) {
             g_xam_hooked = true;
             InstallXamHooks();
         }
-        // Direct RAM signature check is reliable across both Flash and SystemExtPartition dash.xex.
+        // Direct RAM signature check works across both Flash and SystemExtPartition dash.xex.
         // Once patched, VerifyWords returns false until dash.xex is reloaded from scratch.
         if (metro360::VerifyWords(kAddrXuiLoadFull, kExpXuiLoadFull, 4)) {
             LinkMount("metro360:", kPluginDeviceDir);

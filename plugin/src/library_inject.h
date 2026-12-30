@@ -37,6 +37,7 @@ struct LibraryItem {
     WCHAR title_w[64];      // Native UTF-16BE on Xbox 360 PPC
     char  launch[240];
     char  cover_file[64];
+    char  icon_path[96];
 };
 
 extern CRITICAL_SECTION g_lib_cs;
@@ -359,6 +360,7 @@ inline void ParseLibrarySection(const char* arr_start, bool default_is_app, Libr
                 else if (_stricmp(key, "launchPath") == 0 || _stricmp(key, "launch") == 0) LibStrCopy(it.launch, sizeof(it.launch), val);
                 else if (_stricmp(key, "titleId") == 0) LibStrCopy(tid_str, sizeof(tid_str), val);
                 else if (_stricmp(key, "coverFile") == 0) LibStrCopy(it.cover_file, sizeof(it.cover_file), val);
+                else if (_stricmp(key, "iconPath") == 0 || _stricmp(key, "icon") == 0) LibStrCopy(it.icon_path, sizeof(it.icon_path), val);
             } else {
                 p = JsonSkipValue(p);
                 if (!p) break;
@@ -448,7 +450,7 @@ inline int LoadLibraryFromDisk(bool force = false) {
         return 0;
     }
 
-    char* buf = static_cast<char*>(malloc(sz + 1));
+    char* buf = static_cast<char*>(SysAlloc(sz + 1));
     if (!buf) {
         CloseHandle(h);
         return -1;
@@ -457,14 +459,14 @@ inline int LoadLibraryFromDisk(bool force = false) {
     BOOL ok = ReadFile(h, buf, sz, &got, NULL);
     CloseHandle(h);
     if (!ok || got == 0) {
-        free(buf);
+        SysFree(buf);
         return 0;
     }
     buf[got] = '\0';
 
-    LibraryItem* temp = static_cast<LibraryItem*>(malloc(sizeof(LibraryItem) * kMaxLibraryItems));
+    LibraryItem* temp = static_cast<LibraryItem*>(SysAlloc(sizeof(LibraryItem) * kMaxLibraryItems));
     if (!temp) {
-        free(buf);
+        SysFree(buf);
         return -1;
     }
     int cnt = 0;
@@ -480,8 +482,8 @@ inline int LoadLibraryFromDisk(bool force = false) {
     g_lib_count = cnt;
     LeaveCriticalSection(&g_lib_cs);
 
-    free(temp);
-    free(buf);
+    SysFree(temp);
+    SysFree(buf);
     InterlockedExchange(&g_lib_dirty, 0);
     InterlockedExchange(&g_lib_loaded, 1);
     return cnt;
@@ -619,6 +621,34 @@ inline bool FindIsAppByMarker(const char* szFileName) {
     }
     LeaveCriticalSection(&g_lib_cs);
     return is_app;
+}
+
+inline bool FindIconUriByMarker(const char* marker, WCHAR out_uri[260]) {
+    if (!out_uri) return false;
+    out_uri[0] = 0;
+    if (!LibIsMarker(marker)) return false;
+    if (g_lib_cs_state != 2) InitLibraryInject();
+
+    bool found = false;
+    char icon[96];
+    icon[0] = '\0';
+    EnterCriticalSection(&g_lib_cs);
+    for (int i = 0; i < g_lib_count; ++i) {
+        if (!g_lib_items[i].is_stfs && _stricmp(g_lib_items[i].marker, marker) == 0) {
+            if (LibStartsWithI(g_lib_items[i].icon_path, "common://") ||
+                LibStartsWithI(g_lib_items[i].icon_path, "SharedUI#")) {
+                LibStrCopy(icon, sizeof(icon), g_lib_items[i].icon_path);
+                found = true;
+            }
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_lib_cs);
+    if (found) {
+        LibWcsCopyAscii(out_uri, 260, icon);
+        return true;
+    }
+    return false;
 }
 
 inline bool FindCustomEntryByMarkerOrTid(const char* szFileName, DWORD tid, char out_launch[240]) {

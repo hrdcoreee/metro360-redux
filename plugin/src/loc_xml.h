@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "kernel_ext.h"
 
 namespace metro360 {
 
@@ -70,17 +71,17 @@ inline bool TranslateManifestXml(const char* src_path, const char* dst_path, boo
         CloseHandle(hIn);
         return false;
     }
-    char* src = static_cast<char*>(malloc(sz + 1));
+    char* src = static_cast<char*>(SysAlloc(sz + 1));
     if (!src) { CloseHandle(hIn); return false; }
     DWORD got = 0;
     bool rok = ReadFile(hIn, src, sz, &got, NULL) && got == sz;
     CloseHandle(hIn);
-    if (!rok) { free(src); return false; }
+    if (!rok) { SysFree(src); return false; }
     src[sz] = '\0';
 
     const size_t out_cap = sz * 2 + 256;
-    char* dst = static_cast<char*>(malloc(out_cap));
-    if (!dst) { free(src); return false; }
+    char* dst = static_cast<char*>(SysAlloc(out_cap));
+    if (!dst) { SysFree(src); return false; }
 
     const size_t num_pairs = sizeof(kManifestStrings) / sizeof(kManifestStrings[0]);
     size_t di = 0;
@@ -121,18 +122,18 @@ inline bool TranslateManifestXml(const char* src_path, const char* dst_path, boo
         }
     }
     dst[di] = '\0';
-    free(src);
+    SysFree(src);
 
     char tmp[180];
     _snprintf(tmp, sizeof(tmp) - 1, "%s.tmp", dst_path);
     tmp[sizeof(tmp) - 1] = '\0';
     HANDLE hOut = CreateFileA(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hOut == INVALID_HANDLE_VALUE) { free(dst); return false; }
+    if (hOut == INVALID_HANDLE_VALUE) { SysFree(dst); return false; }
     DWORD wrote = 0;
     bool wok = WriteFile(hOut, dst, static_cast<DWORD>(di), &wrote, NULL) && wrote == static_cast<DWORD>(di);
     if (wok) FlushFileBuffers(hOut);
     CloseHandle(hOut);
-    free(dst);
+    SysFree(dst);
     if (!wok) { DeleteFileA(tmp); return false; }
     DeleteFileA(dst_path);
     return MoveFileA(tmp, dst_path) != 0;

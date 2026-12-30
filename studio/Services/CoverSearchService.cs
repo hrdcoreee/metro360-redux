@@ -116,8 +116,24 @@ public sealed class CoverSearchService
                         if (!it.TryGetProperty("id", out var idp)) continue;
                         var id = idp.GetInt64();
                         var name = it.TryGetProperty("name", out var np) ? (np.GetString() ?? q) : q;
-                        var headerUrl = $"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg";
-                        AddUnique(new CoverSearchResult("Steam", name, "", headerUrl, false, kind == "app" ? "App / Art" : "Header Art"));
+                        var chosenUrl = $"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg";
+                        var subtitle = kind == "app" ? "App / Art" : "Header Art";
+                        if (kind != "app")
+                        {
+                            var v2x = $"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900_2x.jpg";
+                            var v1x = $"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg";
+                            if (await UrlExistsAsync(v2x))
+                            {
+                                chosenUrl = v2x;
+                                subtitle = "Portrait 2x";
+                            }
+                            else if (await UrlExistsAsync(v1x))
+                            {
+                                chosenUrl = v1x;
+                                subtitle = "Portrait";
+                            }
+                        }
+                        AddUnique(new CoverSearchResult("Steam", name, "", chosenUrl, false, subtitle));
                         taken++;
                     }
                 }
@@ -166,13 +182,13 @@ public sealed class CoverSearchService
         }
     }
 
-    public async Task<byte[]> DownloadAndFormatTileCoverAsync(string url, bool cropXboxFrontCover, string accentHex = "107C10")
+    public async Task<byte[]> DownloadAndFormatTileCoverAsync(string url, bool cropXboxFrontCover, string accentHex = "107C10", string kind = "game")
     {
         var raw = await DownloadBytesAsync(url);
-        return FormatImageAsTileCover(raw, cropXboxFrontCover, accentHex);
+        return FormatImageAsTileCover(raw, cropXboxFrontCover, accentHex, kind: kind);
     }
 
-    public static byte[] FormatImageAsTileCover(byte[] rawBytes, bool cropXboxFrontCover, string accentHex = "107C10", int size = 512, int quality = 92)
+    public static byte[] FormatImageAsTileCover(byte[] rawBytes, bool cropXboxFrontCover, string accentHex = "107C10", int size = 512, int quality = 92, string kind = "game")
     {
         using var decoded = SKBitmap.Decode(rawBytes)
             ?? throw new InvalidOperationException("Не удалось декодировать изображение.");
@@ -187,84 +203,66 @@ public sealed class CoverSearchService
                 srcRect = new SKRectI(cropX, 0, decoded.Width, decoded.Height);
         }
 
-        using var surface = SKSurface.Create(new SKImageInfo(size, size, SKColorType.Rgba8888, SKAlphaType.Opaque));
-        var canvas = surface.Canvas;
-        var pal = Catalog.DeriveTileColors(accentHex);
+        bool isApp = string.Equals(kind, "app", StringComparison.OrdinalIgnoreCase);
+        int dstW = isApp ? size : 438;
+        int dstH = isApp ? size : 600;
+        var srcF = new SKRect(srcRect.Left, srcRect.Top, srcRect.Right, srcRect.Bottom);
+        float sw = Math.Max(1f, srcRect.Width);
+        float sh = Math.Max(1f, srcRect.Height);
+        float aspect = sw / sh;
 
-        // Dark tinted base
+        using var surface = SKSurface.Create(new SKImageInfo(dstW, dstH, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        var canvas = surface.Canvas;
         canvas.Clear(new SKColor(18, 20, 24));
 
-        // 1. Blurred darkened backdrop filling 512x512 so portrait/landscape covers have zero ugly black bars
-        using (var blurPaint = new SKPaint
+        bool fullBleed = isApp ? (aspect >= 0.80f && aspect <= 1.25f) : (aspect <= 0.88f);
+        if (fullBleed)
         {
-            IsAntialias = true,
-            ImageFilter = SKImageFilter.CreateBlur(18, 18),
-            ColorFilter = SKColorFilter.CreateBlendMode(new SKColor(0, 0, 0, 145), SKBlendMode.SrcOver),
-        })
-        {
-            float sw = srcRect.Width, sh = srcRect.Height;
-            float fillScale = Math.Max(size / sw, size / sh);
+            float fillScale = Math.Max(dstW / sw, dstH / sh);
             float dw = sw * fillScale;
             float dh = sh * fillScale;
-            var dst = new SKRect((size - dw) / 2f, (size - dh) / 2f, (size + dw) / 2f, (size + dh) / 2f);
-            canvas.DrawBitmap(decoded, new SKRect(srcRect.Left, srcRect.Top, srcRect.Right, srcRect.Bottom), dst, blurPaint);
-        }
-
-        // 2. Crisp centered cover art (fit nicely inside 512x512 with subtle shadow)
-        float aspect = (float)srcRect.Width / Math.Max(1f, srcRect.Height);
-        SKRect artDst;
-        if (aspect >= 0.85f && aspect <= 1.2f)
-        {
-            // Near square -> full bleed
-            float fillScale = Math.Max(size / (float)srcRect.Width, size / (float)srcRect.Height);
-            float dw = srcRect.Width * fillScale;
-            float dh = srcRect.Height * fillScale;
-            artDst = new SKRect((size - dw) / 2f, (size - dh) / 2f, (size + dw) / 2f, (size + dh) / 2f);
-        }
-        else if (aspect < 0.85f)
-        {
-            // Portrait Xbox 360 boxart -> full height with subtle side blur margin
-            float targetH = size - 20f;
-            float targetW = targetH * aspect;
-            artDst = new SKRect((size - targetW) / 2f, 10f, (size + targetW) / 2f, 10f + targetH);
+            var dst = new SKRect((dstW - dw) / 2f, (dstH - dh) / 2f, (dstW + dw) / 2f, (dstH + dh) / 2f);
+            using var artPaint = new SKPaint { IsAntialias = true, FilterQuality = SKFilterQuality.High };
+            canvas.DrawBitmap(decoded, srcF, dst, artPaint);
         }
         else
         {
-            // Wide Steam header / banner -> generous centered card
-            float targetW = size - 16f;
-            float targetH = Math.Min(size - 24f, targetW / aspect);
-            artDst = new SKRect((size - targetW) / 2f, (size - targetH) / 2f, (size + targetW) / 2f, (size + targetH) / 2f);
-        }
+            // Blurred darkened backdrop filling the target canvas with zero ugly bars.
+            using (var blurPaint = new SKPaint
+            {
+                IsAntialias = true,
+                ImageFilter = SKImageFilter.CreateBlur(18, 18),
+                ColorFilter = SKColorFilter.CreateBlendMode(new SKColor(0, 0, 0, 145), SKBlendMode.SrcOver),
+            })
+            {
+                float fillScale = Math.Max(dstW / sw, dstH / sh);
+                float dw = sw * fillScale;
+                float dh = sh * fillScale;
+                var bgDst = new SKRect((dstW - dw) / 2f, (dstH - dh) / 2f, (dstW + dw) / 2f, (dstH + dh) / 2f);
+                canvas.DrawBitmap(decoded, srcF, bgDst, blurPaint);
+            }
 
-        using (var shPaint = new SKPaint
-        {
-            Color = new SKColor(0, 0, 0, 150),
-            MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 10),
-        })
-        {
-            canvas.DrawRect(artDst, shPaint);
-        }
+            // Crisp centered foreground art filling canvas width cleanly.
+            float targetW = dstW;
+            float targetH = targetW / aspect;
+            if (targetH > dstH)
+            {
+                targetH = dstH;
+                targetW = targetH * aspect;
+            }
+            var artDst = new SKRect((dstW - targetW) / 2f, (dstH - targetH) / 2f, (dstW + targetW) / 2f, (dstH + targetH) / 2f);
 
-        using (var artPaint = new SKPaint { IsAntialias = true, FilterQuality = SKFilterQuality.High })
-        {
-            canvas.DrawBitmap(decoded, new SKRect(srcRect.Left, srcRect.Top, srcRect.Right, srcRect.Bottom), artDst, artPaint);
-        }
+            using (var shPaint = new SKPaint
+            {
+                Color = new SKColor(0, 0, 0, 150),
+                MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 10),
+            })
+            {
+                canvas.DrawRect(artDst, shPaint);
+            }
 
-        // 3. Subtle bottom gradient vignette so Xbox 360's white tile caption stays super readable
-        using (var vig = new SKPaint())
-        {
-            vig.Shader = SKShader.CreateLinearGradient(
-                new SKPoint(0, size * 0.68f), new SKPoint(0, size),
-                new[] { new SKColor(0, 0, 0, 0), new SKColor(0, 0, 0, 195) },
-                new[] { 0f, 1f },
-                SKShaderTileMode.Clamp);
-            canvas.DrawRect(0, size * 0.68f, size, size * 0.32f, vig);
-        }
-
-        // Thin top accent sheen line matching active console accent
-        using (var top = new SKPaint { Color = new SKColor(pal.SheenR, pal.SheenG, pal.SheenB, 175) })
-        {
-            canvas.DrawRect(0, 0, size, 4, top);
+            using var artPaint = new SKPaint { IsAntialias = true, FilterQuality = SKFilterQuality.High };
+            canvas.DrawBitmap(decoded, srcF, artDst, artPaint);
         }
 
         using var img = surface.Snapshot();

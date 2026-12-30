@@ -269,19 +269,19 @@ static bool ReceiveAndWriteFile(SOCKET s, const char* target_path, DWORD size, b
         return false;
     }
 
-    char* data = static_cast<char*>(malloc(size + 1));
+    char* data = static_cast<char*>(SysAlloc(size + 1));
     if (!data) {
         SendLine(s, "ERR OOM\n");
         return false;
     }
     if (!RecvExact(s, data, static_cast<int>(size))) {
-        free(data);
+        SysFree(data);
         return false;
     }
     data[size] = '\0';
 
     if (expect_xml && strstr(data, "<manifest") == NULL) {
-        free(data);
+        SysFree(data);
         SendLine(s, "ERR INVALID_XML\n");
         return false;
     }
@@ -289,7 +289,7 @@ static bool ReceiveAndWriteFile(SOCKET s, const char* target_path, DWORD size, b
         const char* p = data;
         while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
         if (*p != '{' && *p != '[') {
-            free(data);
+            SysFree(data);
             SendLine(s, "ERR INVALID_JSON\n");
             return false;
         }
@@ -297,7 +297,7 @@ static bool ReceiveAndWriteFile(SOCKET s, const char* target_path, DWORD size, b
     if (expect_jpeg) {
         const unsigned char* u = reinterpret_cast<const unsigned char*>(data);
         if (size < 4 || u[0] != 0xFF || u[1] != 0xD8) {
-            free(data);
+            SysFree(data);
             SendLine(s, "ERR INVALID_JPEG\n");
             return false;
         }
@@ -310,7 +310,7 @@ static bool ReceiveAndWriteFile(SOCKET s, const char* target_path, DWORD size, b
     HANDLE h = CreateFileA(tmp_path, GENERIC_WRITE, 0, NULL,
                            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) {
-        free(data);
+        SysFree(data);
         SendLine(s, "ERR IO_OPEN\n");
         return false;
     }
@@ -318,7 +318,7 @@ static bool ReceiveAndWriteFile(SOCKET s, const char* target_path, DWORD size, b
     const bool ok = WriteFile(h, data, size, &wrote, NULL) && (wrote == size);
     if (ok) FlushFileBuffers(h);
     CloseHandle(h);
-    free(data);
+    SysFree(data);
 
     if (!ok) {
         DeleteFileA(tmp_path);
@@ -525,7 +525,7 @@ static void HandleClient(SOCKET client) {
             if (g_mount) g_mount("hdd1:", "\\Device\\Harddisk0\\Partition1");
             const int kCap = 96;
             metro360::ScannedMedia* items = static_cast<metro360::ScannedMedia*>(
-                malloc(sizeof(metro360::ScannedMedia) * kCap));
+                SysAlloc(sizeof(metro360::ScannedMedia) * kCap));
             if (!items) {
                 SendLine(client, "ERR OOM\n");
             } else {
@@ -543,7 +543,7 @@ static void HandleClient(SOCKET client) {
                     }
                 }
                 SyncLog("SCAN_MEDIA returned %d items", cnt);
-                free(items);
+                SysFree(items);
             }
         } else if (_stricmp(line, "GET_LIBRARY") == 0) {
             SendFileResponse(client, kLibraryPath);

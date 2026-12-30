@@ -43,8 +43,19 @@ ULONG DbgPrint(const char* Format, ...);
 VOID HalReturnToFirmware(DWORD Routine);
 VOID ExAcquireReadWriteLockExclusive(PVOID Lock);
 VOID ExReleaseReadWriteLock(PVOID Lock);
+PVOID ExAllocatePool(DWORD NumberOfBytes);
+VOID  ExFreePool(PVOID P);
 
 }  // extern "C"
+
+inline void* SysAlloc(size_t bytes) {
+    if (bytes == 0) return NULL;
+    return ExAllocatePool(static_cast<DWORD>(bytes));
+}
+
+inline void SysFree(void* ptr) {
+    if (ptr) ExFreePool(ptr);
+}
 
 inline PVOID ResolveXamProc(DWORD ordinal) {
     HANDLE hXam = NULL;
