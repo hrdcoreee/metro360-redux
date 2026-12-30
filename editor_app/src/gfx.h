@@ -42,8 +42,6 @@ struct GfxContext {
     HXUIDC                dc;
     HXUIBRUSH             white_brush;
     HXUIBRUSH             cover_brush;
-    UINT                  cover_w;
-    UINT                  cover_h;
     char                  cover_cache_uri[160];
     HXUIFONT              fonts[FONT_COUNT];
     HXUIFONT              icon_fonts[ICON_COUNT];
