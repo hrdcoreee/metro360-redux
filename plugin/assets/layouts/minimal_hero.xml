@@ -80,6 +80,10 @@
             </slotgroup>
         </channeldef>
     </channel>
+  <channel>
+    <id>social</id>
+    <definitionpath>channel://BuiltIn.Social.Lua.Offline.xzp</definitionpath>
+  </channel>
     <channel>
         <id>GAMES</id>
         <metadata>

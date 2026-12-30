@@ -512,7 +512,46 @@ public partial class MainWindow : Window
 
         // Active channel XUR8 tile grid (centered inside 1280x720)
         var cur = CurrentChannel();
-        if (cur != null)
+        if (cur != null && cur.IsDefinitionChannel)
+        {
+            var palDef = Catalog.DeriveTileColors(_accentHex);
+            StageTitle.Text = Loc.T(
+                $"Встроенная вкладка: {cur.Description} ({cur.DefinitionPath})",
+                $"Built-in tab: {cur.Description} ({cur.DefinitionPath})");
+            var defCard = new Border
+            {
+                Width = 620,
+                Height = 250,
+                Background = new SolidColorBrush(Color.FromRgb(palDef.HeroR, palDef.HeroG, palDef.HeroB)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Child = new StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Spacing = 12,
+                    Children =
+                    {
+                        new TextBlock { Text = cur.Description, FontSize = 42, FontWeight = FontWeight.Light, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
+                        new TextBlock
+                        {
+                            Text = Loc.T("social — встроенная вкладка Xbox 360 (Аватар, Друзья, Вход/Выход)", "social — built-in Xbox 360 tab (Avatar, Friends, Sign In/Out)"),
+                            FontSize = 18,
+                            Foreground = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255)),
+                            TextWrapping = TextWrapping.Wrap,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            TextAlignment = TextAlignment.Center,
+                            Margin = new Thickness(24, 0),
+                        },
+                        new TextBlock { Text = cur.DefinitionPath, FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(180, 255, 255, 255)), FontFamily = new FontFamily("Consolas"), HorizontalAlignment = HorizontalAlignment.Center },
+                    }
+                }
+            };
+            Canvas.SetLeft(defCard, (1280 - 620) / 2.0);
+            Canvas.SetTop(defCard, 235);
+            XboxCanvas.Children.Add(defCard);
+        }
+        else if (cur != null)
         {
             var tpl = Catalog.GetTemplate(cur.Template);
             StageTitle.Text = $"Предпросмотр: {Catalog.ResolveDisplayText(cur.Description)} — {tpl.Name} ({cur.Slots.Count}/{tpl.Slots.Count})";
@@ -674,6 +713,16 @@ public partial class MainWindow : Window
     private void RenderInspector()
     {
         var ch = CurrentChannel();
+        if (ch != null && ch.IsDefinitionChannel)
+        {
+            SlotBadge.Text = Loc.T("Встроенная", "Built-in");
+            InspectorEmpty.Text = Loc.T(
+                $"«{ch.Description}» — встроенная системная вкладка Xbox 360 ({ch.DefinitionPath}). Она автоматически сохраняется при применении макета.",
+                $"\"{ch.Description}\" is a built-in Xbox 360 system tab ({ch.DefinitionPath}). It is preserved automatically when saving.");
+            InspectorEmpty.IsVisible = true;
+            InspectorForm.IsVisible = false;
+            return;
+        }
         var sl = CurrentSlot();
         if (ch == null || sl == null)
         {

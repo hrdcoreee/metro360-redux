@@ -25,7 +25,21 @@ public static class LayoutXmlCodec
         foreach (var chEl in root.Elements("channel"))
         {
             var cdef = chEl.Element("channeldef");
-            if (cdef == null) continue;
+            if (cdef == null)
+            {
+                var chDefPath = ElText(chEl, "definitionpath");
+                if (!string.IsNullOrWhiteSpace(chDefPath))
+                {
+                    var defId = ElText(chEl, "id", "social");
+                    manifest.Channels.Add(new DashChannel
+                    {
+                        Id = defId,
+                        Description = defId,
+                        DefinitionPath = chDefPath,
+                    });
+                }
+                continue;
+            }
 
             var vuiCtx = "";
             var meta = chEl.Element("metadata");
@@ -112,6 +126,14 @@ public static class LayoutXmlCodec
 
         foreach (var ch in model.Channels)
         {
+            if (ch.IsDefinitionChannel)
+            {
+                root.Add(new XElement("channel",
+                    new XElement("id", string.IsNullOrWhiteSpace(ch.Id) ? "social" : ch.Id.Trim()),
+                    new XElement("definitionpath", ch.DefinitionPath.Trim())));
+                continue;
+            }
+
             var tpl = Catalog.GetTemplate(ch.Template);
             var chEl = new XElement("channel", new XElement("id", string.IsNullOrWhiteSpace(ch.Id) ? "TAB" : ch.Id.Trim()));
 

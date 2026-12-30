@@ -313,6 +313,10 @@ static void UpdateLogic(const InputState& in) {
         if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN)  g_slot_idx = SpatialNav(tpl, g_slot_idx,  0,  1);
 
         if (in.pressed & XINPUT_GAMEPAD_X) {
+            if (ch->definition_path[0]) {
+                ShowToast(LocStr("\xD0\x92\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB5\xD0\xBD\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 Xbox 360", "Built-in Xbox 360 tab"), 1600);
+                return;
+            }
             if (g_slot_idx < ch->slot_count) {
                 if (g_swap_src < 0) {
                     g_swap_src = g_slot_idx;
@@ -328,6 +332,10 @@ static void UpdateLogic(const InputState& in) {
             return;
         }
         if (in.pressed & XINPUT_GAMEPAD_Y) {
+            if (ch->definition_path[0]) {
+                ShowToast(LocStr("\xD0\x92\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB5\xD0\xBD\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 Xbox 360", "Built-in Xbox 360 tab"), 1600);
+                return;
+            }
             g_mode = MODE_TEMPLATES;
             g_modal_sel = 0;
             int cnt = 0;
@@ -366,6 +374,10 @@ static void UpdateLogic(const InputState& in) {
             return;
         }
         if (in.pressed & XINPUT_GAMEPAD_A) {
+            if (ch->definition_path[0]) {
+                ShowToast(LocStr("\xD0\x92\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB5\xD0\xBD\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 Xbox 360", "Built-in Xbox 360 tab"), 1600);
+                return;
+            }
             if (g_swap_src >= 0) {
                 if (g_slot_idx < ch->slot_count) {
                     DashSlot tmp = ch->slots[g_swap_src];
@@ -914,7 +926,15 @@ static void RenderFrame() {
     }
 
     // Center live XUR8 tile grid (shifts left when Inspector is open)
-    if (ch) {
+    if (ch && ch->definition_path[0]) {
+        g_gfx.SoftShadow(320, 236, 640, 240);
+        g_gfx.GradV(320, 236, 640, 240, pal.tile_top, pal.tile_bot, 10);
+        g_gfx.Rect(320, 236, 640, 2, pal.sheen);
+        g_gfx.Glyph("user", 640, 294, 48, ARGB(255, 255, 255, 255), 0);
+        g_gfx.TextUtf8(344, 328, 592, 42, ch->description, FONT_26B, ARGB(255, 255, 255, 255), ALIGN_CENTER, true);
+        g_gfx.TextUtf8(344, 376, 592, 32, LocStr("\xD0\x92\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB5\xD0\xBD\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB2\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 Xbox 360", "Built-in Xbox 360 Tab"), FONT_18, ARGB(235, 245, 248, 250), ALIGN_CENTER, false);
+        g_gfx.TextUtf8(344, 416, 592, 26, ch->definition_path, FONT_13, ARGB(190, 225, 235, 245), ALIGN_CENTER, false);
+    } else if (ch) {
         const TemplateDef* tpl = FindTemplate(ch->template_uri);
         float area_w = (g_mode == MODE_INSPECTOR) ? 730.0f : 1030.0f;
         float area_x = (g_mode == MODE_INSPECTOR) ? 58.0f : 125.0f;

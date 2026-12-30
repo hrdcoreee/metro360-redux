@@ -475,7 +475,7 @@ void InitDefaultManifest(DashManifest* m, const char* home_template) {
     memset(m, 0, sizeof(*m));
     CopyStr(m->id, sizeof(m->id), "nuihub");
     CopyStr(m->default_channel_id, sizeof(m->default_channel_id), "HOME");
-    m->channel_count = 4;
+    m->channel_count = 5;
 
     CopyStr(m->channels[0].id, sizeof(m->channels[0].id), "HOME");
     CopyStr(m->channels[0].description, sizeof(m->channels[0].description), "\xD0\xB4\xD0\xBE\xD0\xBC\xD0\xB0\xD1\x88\xD0\xBD\xD1\x8F\xD1\x8F");
@@ -488,34 +488,38 @@ void InitDefaultManifest(DashManifest* m, const char* home_template) {
     InitDefaultSlot(&m->channels[0].slots[4], &kActions[3]);
     InitDefaultSlot(&m->channels[0].slots[5], &kActions[6]);
 
-    CopyStr(m->channels[1].id, sizeof(m->channels[1].id), "GAMES");
-    CopyStr(m->channels[1].description, sizeof(m->channels[1].description), "\xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B");
-    CopyStr(m->channels[1].template_uri, sizeof(m->channels[1].template_uri), "epix://template6hd.xur");
-    CopyStr(m->channels[1].vui_context, sizeof(m->channels[1].vui_context), "game");
-    m->channels[1].slot_count = 3;
-    InitDefaultSlot(&m->channels[1].slots[0], &kActions[1]);
-    InitDefaultSlot(&m->channels[1].slots[1], &kActions[2]);
-    InitDefaultSlot(&m->channels[1].slots[2], &kActions[0]);
+    CopyStr(m->channels[1].id, sizeof(m->channels[1].id), "social");
+    CopyStr(m->channels[1].description, sizeof(m->channels[1].description), "social");
+    CopyStr(m->channels[1].definition_path, sizeof(m->channels[1].definition_path), "channel://BuiltIn.Social.Lua.Offline.xzp");
 
-    CopyStr(m->channels[2].id, sizeof(m->channels[2].id), "APPS");
-    CopyStr(m->channels[2].description, sizeof(m->channels[2].description), "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F");
+    CopyStr(m->channels[2].id, sizeof(m->channels[2].id), "GAMES");
+    CopyStr(m->channels[2].description, sizeof(m->channels[2].description), "\xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B");
     CopyStr(m->channels[2].template_uri, sizeof(m->channels[2].template_uri), "epix://template6hd.xur");
-    m->channels[2].slot_count = 4;
-    InitDefaultSlot(&m->channels[2].slots[0], &kActions[3]);
-    InitDefaultSlot(&m->channels[2].slots[1], &kActions[13]);
-    InitDefaultSlot(&m->channels[2].slots[2], &kActions[14]);
-    InitDefaultSlot(&m->channels[2].slots[3], &kActions[15]);
+    CopyStr(m->channels[2].vui_context, sizeof(m->channels[2].vui_context), "game");
+    m->channels[2].slot_count = 3;
+    InitDefaultSlot(&m->channels[2].slots[0], &kActions[1]);
+    InitDefaultSlot(&m->channels[2].slots[1], &kActions[2]);
+    InitDefaultSlot(&m->channels[2].slots[2], &kActions[0]);
 
-    CopyStr(m->channels[3].id, sizeof(m->channels[3].id), "SETTINGS");
-    CopyStr(m->channels[3].description, sizeof(m->channels[3].description), "\xD0\xBD\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB8");
+    CopyStr(m->channels[3].id, sizeof(m->channels[3].id), "APPS");
+    CopyStr(m->channels[3].description, sizeof(m->channels[3].description), "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F");
     CopyStr(m->channels[3].template_uri, sizeof(m->channels[3].template_uri), "epix://template6hd.xur");
-    m->channels[3].slot_count = 6;
-    InitDefaultSlot(&m->channels[3].slots[0], &kActions[7]);
-    InitDefaultSlot(&m->channels[3].slots[1], &kActions[5]);
-    InitDefaultSlot(&m->channels[3].slots[2], &kActions[6]);
-    InitDefaultSlot(&m->channels[3].slots[3], &kActions[8]);
-    InitDefaultSlot(&m->channels[3].slots[4], &kActions[9]);
-    InitDefaultSlot(&m->channels[3].slots[5], &kActions[19]);
+    m->channels[3].slot_count = 4;
+    InitDefaultSlot(&m->channels[3].slots[0], &kActions[3]);
+    InitDefaultSlot(&m->channels[3].slots[1], &kActions[13]);
+    InitDefaultSlot(&m->channels[3].slots[2], &kActions[14]);
+    InitDefaultSlot(&m->channels[3].slots[3], &kActions[15]);
+
+    CopyStr(m->channels[4].id, sizeof(m->channels[4].id), "SETTINGS");
+    CopyStr(m->channels[4].description, sizeof(m->channels[4].description), "\xD0\xBD\xD0\xB0\xD1\x81\xD1\x82\xD1\x80\xD0\xBE\xD0\xB9\xD0\xBA\xD0\xB8");
+    CopyStr(m->channels[4].template_uri, sizeof(m->channels[4].template_uri), "epix://template6hd.xur");
+    m->channels[4].slot_count = 6;
+    InitDefaultSlot(&m->channels[4].slots[0], &kActions[7]);
+    InitDefaultSlot(&m->channels[4].slots[1], &kActions[5]);
+    InitDefaultSlot(&m->channels[4].slots[2], &kActions[6]);
+    InitDefaultSlot(&m->channels[4].slots[3], &kActions[8]);
+    InitDefaultSlot(&m->channels[4].slots[4], &kActions[9]);
+    InitDefaultSlot(&m->channels[4].slots[5], &kActions[19]);
 }
 
 bool LoadFileToBuffer(const char* path, char** out_buf, DWORD* out_size) {
@@ -664,6 +668,12 @@ bool ParseDashHomeXml(const char* xml, DashManifest* out) {
                 sp = sg1 + 12;
             }
             out->channel_count++;
+        } else {
+            if (ExtractTag(ch_start, ch_end, "definitionpath", ch->definition_path, sizeof(ch->definition_path)) &&
+                ch->definition_path[0]) {
+                CopyStr(ch->description, sizeof(ch->description), ch->id);
+                out->channel_count++;
+            }
         }
         p = ch_end + 10;
     }
@@ -684,10 +694,18 @@ bool BuildDashHomeXml(const DashManifest* m, char* buf, size_t cap, DWORD* out_l
 
     for (int ci = 0; ci < m->channel_count; ++ci) {
         const DashChannel* ch = &m->channels[ci];
-        const TemplateDef* tpl = FindTemplate(ch->template_uri);
         if (!AppendStr(buf, cap, &pos, "\n    <channel>\n        <id>")) return false;
         if (!AppendXmlEscaped(buf, cap, &pos, ch->id[0] ? ch->id : "TAB")) return false;
         if (!AppendStr(buf, cap, &pos, "</id>\n")) return false;
+
+        if (ch->definition_path[0]) {
+            if (!AppendStr(buf, cap, &pos, "        <definitionpath>")) return false;
+            if (!AppendXmlEscaped(buf, cap, &pos, ch->definition_path)) return false;
+            if (!AppendStr(buf, cap, &pos, "</definitionpath>\n    </channel>\n")) return false;
+            continue;
+        }
+
+        const TemplateDef* tpl = FindTemplate(ch->template_uri);
 
         if (ch->vui_context[0]) {
             if (!AppendStr(buf, cap, &pos, "        <metadata><property><name>VuiContext</name><value>")) return false;

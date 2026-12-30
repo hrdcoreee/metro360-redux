@@ -73,6 +73,7 @@ struct DashChannel {
     char     description[96];
     char     template_uri[64];
     char     vui_context[32];
+    char     definition_path[96];
     int      slot_count;
     DashSlot slots[kMaxSlots];
 };

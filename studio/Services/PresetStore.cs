@@ -269,6 +269,12 @@ public sealed class PresetStore
                 },
                 new DashChannel
                 {
+                    Id = "social",
+                    Description = "social",
+                    DefinitionPath = "channel://BuiltIn.Social.Lua.Offline.xzp",
+                },
+                new DashChannel
+                {
                     Id = "GAMES",
                     Description = "игры",
                     Template = "epix://template6hd.xur",

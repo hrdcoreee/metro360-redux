@@ -15,7 +15,10 @@ public sealed class DashChannel
     public string Description { get; set; } = "домашняя";
     public string Template { get; set; } = "epix://template6hd.xur";
     public string VuiContext { get; set; } = "";
+    public string DefinitionPath { get; set; } = "";
     public List<DashSlot> Slots { get; set; } = new();
+
+    public bool IsDefinitionChannel => !string.IsNullOrWhiteSpace(DefinitionPath);
 }
 
 public sealed class DashSlot
