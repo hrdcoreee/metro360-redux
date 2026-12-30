@@ -10,8 +10,9 @@ enum {
     kMaxIcons        = 68,
     kMaxActions      = 23,
     kMaxPresets      = 28,
-    kMaxXexEntries   = 64,
-    kMaxLibraryItems = 64,
+    kMaxXexEntries    = 128,
+    kMaxLibraryItems  = 128,
+    kMaxBrowseEntries = 128,
 };
 
 struct SlotRect {
@@ -95,6 +96,12 @@ struct XexEntry {
     char path[160];
 };
 
+struct BrowseEntry {
+    char name[96];
+    char full_path[220];
+    bool is_dir;
+};
+
 struct LibraryEntry {
     char id[48];
     char kind[8];      // "game" or "app"
@@ -163,3 +170,6 @@ int  LoadLibraryJson(LibraryEntry* out_items, int max_count);
 bool SaveLibraryJson(const LibraryEntry* items, int count);
 int  ScanConsoleMedia(LibraryEntry* out_items, int count, int max_count);
 bool DownloadXboxCoverHttp(const char* title_id, const char* out_jpg_path);
+bool ReadXexTitleIdEd(const char* xex_path, char out_tid[9]);
+int  ListDirForXex(const char* dir_path, BrowseEntry* out_list, int max_count);
+void InferTitleFromXexPath(const char* xex_path, char* out_title, size_t cap);

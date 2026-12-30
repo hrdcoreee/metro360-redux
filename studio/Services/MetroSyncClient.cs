@@ -308,6 +308,21 @@ public sealed class MetroSyncClient
         return list;
     }
 
+    public async Task<byte[]?> GetCoverBytesAsync(string host, string coverFile)
+    {
+        if (string.IsNullOrWhiteSpace(coverFile)) return null;
+        using var tcp = await ConnectAsync(host);
+        using var ns = tcp.GetStream();
+        var cmd = Encoding.ASCII.GetBytes($"GET_COVER {coverFile.Trim()}\n");
+        await ns.WriteAsync(cmd, 0, cmd.Length);
+        var hdr = await ReadLineAsync(ns);
+        if (!hdr.StartsWith("OK ", StringComparison.Ordinal))
+            return null;
+        int len = int.Parse(hdr[3..].Trim());
+        if (len <= 0) return null;
+        return await ReadExactAsync(ns, len);
+    }
+
     public async Task<string> GetLibraryJsonAsync(string host)
     {
         using var tcp = await ConnectAsync(host);

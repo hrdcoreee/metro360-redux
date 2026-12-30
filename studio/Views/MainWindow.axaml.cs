@@ -82,6 +82,7 @@ public partial class MainWindow : Window
         BtnSyncPresets.Content = Loc.T("Синхр. пресеты", "Sync Presets");
         LblAccentTitle.Text = Loc.T("ЦВЕТ АКЦЕНТА КОНСОЛИ", "CONSOLE ACCENT COLOR");
         BtnApplyAccent.Content = Loc.T("Применить цвет", "Apply Color");
+        BtnLibPull.Content = Loc.T("Считать с Xbox", "Pull from Xbox");
         BtnLibScan.Content = Loc.T("Сканировать Xbox", "Scan Xbox");
         BtnLibAdd.Content = Loc.T("+ Добавить", "+ Add");
         BtnLibFetchAll.Content = Loc.T("Скачать все обложки", "Fetch All Covers");
@@ -93,6 +94,7 @@ public partial class MainWindow : Window
         BtnLibDelete.Content = Loc.T("Удалить", "Delete");
         BtnLibLocalImg.Content = Loc.T("Картинка с ПК", "Local Image");
         BtnLibIconTile.Content = Loc.T("Плитка из иконки", "Icon Tile");
+        BtnLibClearCover.Content = Loc.T("Убрать обложку", "Clear Cover");
         LblCoverSearch.Text = Loc.T("ПОИСК ОБЛОЖКИ В СЕТИ", "ONLINE COVER SEARCH");
         BtnLibSearchCover.Content = Loc.T("Найти", "Search");
         LibInspEmpty.Text = Loc.T("Выбери карточку слева, чтобы изменить название, путь запуска и обложку.", "Select a card on the left to edit title, launch path, and cover.");
@@ -1243,7 +1245,11 @@ public partial class MainWindow : Window
             };
 
             Control thumb;
-            var covBytes = _store.LoadCoverBytes(it.CoverFile);
+            bool isGameInsp = !string.Equals(it.Kind, "app", StringComparison.OrdinalIgnoreCase);
+        LibCoverBorder.Width = isGameInsp ? 146 : 176;
+        LibCoverBorder.Height = isGameInsp ? 200 : 176;
+
+        var covBytes = _store.LoadCoverBytes(it.CoverFile);
             if (covBytes != null)
             {
                 using var ms = new MemoryStream(covBytes);
@@ -1269,8 +1275,11 @@ public partial class MainWindow : Window
                 };
             }
 
+            bool isGameCard = !string.Equals(it.Kind, "app", StringComparison.OrdinalIgnoreCase);
+            double thumbW = isGameCard ? 140 : 152;
+            double thumbH = isGameCard ? 192 : 152;
             var stack = new StackPanel { Spacing = 6 };
-            stack.Children.Add(new Border { Width = 152, Height = 152, CornerRadius = new CornerRadius(3), ClipToBounds = true, Background = Brush.Parse("#0E1013"), Child = thumb });
+            stack.Children.Add(new Border { Width = thumbW, Height = thumbH, HorizontalAlignment = HorizontalAlignment.Center, CornerRadius = new CornerRadius(3), ClipToBounds = true, Background = Brush.Parse("#0E1013"), Child = thumb });
             stack.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(it.Title) ? it.Id : it.Title, FontSize = 12, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
             stack.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(it.TitleId) ? (_workspaceMode == "app" ? "APP / XEX" : "XEX") : it.TitleId, FontSize = 10, Foreground = Brush.Parse("#98A2AE"), FontFamily = new FontFamily("Consolas") });
             card.Child = stack;
@@ -1304,6 +1313,10 @@ public partial class MainWindow : Window
         }
         _suppressEvents = false;
 
+        bool isGameInsp = !string.Equals(it.Kind, "app", StringComparison.OrdinalIgnoreCase);
+        LibCoverBorder.Width = isGameInsp ? 146 : 176;
+        LibCoverBorder.Height = isGameInsp ? 200 : 176;
+
         var covBytes = _store.LoadCoverBytes(it.CoverFile);
         if (covBytes != null)
         {
@@ -1328,22 +1341,287 @@ public partial class MainWindow : Window
         RenderLibraryView();
     }
 
-    private void OnLibAddClick(object? sender, RoutedEventArgs e)
+    private async void OnLibPullClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            FooterStatus.Text = Loc.T("Чтение library.json с Xbox 360...", "Pulling library.json from Xbox 360...");
+            var json = await _sync.GetLibraryJsonAsync(XboxHost);
+            var pulled = System.Text.Json.JsonSerializer.Deserialize<LibraryCollection>(json, new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+            if (pulled == null)
+                throw new InvalidOperationException("Invalid library.json");
+            _library = pulled;
+            _store.SaveLibrary(_library);
+
+            var allCovers = _library.Games.Concat(_library.Apps)
+                .Select(x => x.CoverFile)
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            int dl = 0;
+            foreach (var cov in allCovers)
+            {
+                var localPath = Path.Combine(_store.CoversDir, cov);
+                if (File.Exists(localPath)) continue;
+                try
+                {
+                    var bytes = await _sync.GetCoverBytesAsync(XboxHost, cov);
+                    if (bytes != null && bytes.Length > 0)
+                    {
+                        Directory.CreateDirectory(_store.CoversDir);
+                        await File.WriteAllBytesAsync(localPath, bytes);
+                        dl++;
+                    }
+                }
+                catch { }
+            }
+            try
+            {
+                var remoteAccent = await _sync.GetAccentAsync(XboxHost);
+                SetAccentHex(remoteAccent);
+            }
+            catch { }
+
+            var list = CurrentLibList();
+            _selectedLibIdx = list.Count > 0 ? 0 : -1;
+            UpdateWorkspaceVisibility();
+            SetXboxStatus(true, Loc.T("библиотека ОК", "library OK"));
+            FooterStatus.Text = Loc.T(
+                $"Считано с Xbox: игр {_library.Games.Count}, приложений {_library.Apps.Count}, докачано обложек {dl}",
+                $"Pulled from Xbox: {_library.Games.Count} games, {_library.Apps.Count} apps, downloaded {dl} covers");
+        }
+        catch (Exception ex)
+        {
+            FooterStatus.Text = Loc.T("Ошибка чтения библиотеки: ", "Library pull error: ") + ex.Message;
+        }
+    }
+
+    private void OnLibClearCoverClick(object? sender, RoutedEventArgs e)
+    {
+        var it = CurrentLibItem();
+        if (it == null) return;
+        it.CoverFile = "";
+        _store.SaveLibrary(_library);
+        RenderLibraryView();
+        FooterStatus.Text = Loc.T("Обложка убрана (будет нативная иконка).", "Cover cleared (native icon will be used).");
+    }
+
+    private async void OnLibAddClick(object? sender, RoutedEventArgs e)
     {
         var kind = _workspaceMode == "app" ? "app" : "game";
-        var id = $"{kind}_{Random.Shared.Next(1000, 9999)}";
-        var list = CurrentLibList();
-        list.Add(new LibraryItem
+        var isGame = kind == "game";
+
+        var titleBox = new TextBox
         {
-            Id = id,
-            Kind = kind,
-            Title = kind == "game" ? Loc.T("Новая игра", "New Game") : Loc.T("Новое приложение", "New App"),
-            LaunchPath = kind == "game" ? @"hdd1:\Games\MyGame\default.xex" : @"hdd1:\Apps\MyApp\default.xex",
-            IconPath = kind == "game" ? "common://ico_64x_controller.png" : "common://ico_64x_Apps.png",
-        });
+            Watermark = isGame ? Loc.T("Например: Halo Reach", "e.g. Halo Reach") : Loc.T("Например: Aurora", "e.g. Aurora"),
+        };
+        var pathBox = new TextBox
+        {
+            Text = isGame ? @"hdd1:\Games\MyGame\default.xex" : @"hdd1:\Apps\MyApp\default.xex",
+            FontFamily = new FontFamily("Consolas"),
+        };
+        var tidBox = new TextBox
+        {
+            Watermark = "4D5307F1",
+            FontFamily = new FontFamily("Consolas"),
+        };
+        var autoCoverChk = new CheckBox
+        {
+            Content = Loc.T("Сразу найти и скачать обложку", "Search & download cover right away"),
+            IsChecked = isGame,
+            FontSize = 12,
+        };
+        var pickCombo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsVisible = false,
+        };
+        var scanStatus = new TextBlock
+        {
+            Text = "",
+            FontSize = 11,
+            Foreground = Brush.Parse("#98A2AE"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var pickBtn = new Button
+        {
+            Content = Loc.T("Выбрать с Xbox", "Pick from Xbox"),
+        };
+
+        var scannedEntries = new List<ScannedMediaEntry>();
+        pickBtn.Click += async (_, _) =>
+        {
+            pickBtn.IsEnabled = false;
+            scanStatus.Text = Loc.T("Сканирование Xbox 360...", "Scanning Xbox 360...");
+            try
+            {
+                scannedEntries = await _sync.ScanMediaAsync(XboxHost);
+                var filtered = scannedEntries
+                    .Where(x => string.Equals(x.Kind, kind, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (filtered.Count == 0) filtered = scannedEntries;
+                scannedEntries = filtered;
+                pickCombo.ItemsSource = scannedEntries
+                    .Select(x => string.IsNullOrWhiteSpace(x.TitleId) ? $"{x.Title}  ({x.LaunchPath})" : $"{x.Title} [{x.TitleId}]")
+                    .ToList();
+                pickCombo.IsVisible = scannedEntries.Count > 0;
+                scanStatus.Text = scannedEntries.Count > 0
+                    ? Loc.T($"Найдено: {scannedEntries.Count} (выбери из списка ниже)", $"Found: {scannedEntries.Count} (pick from list below)")
+                    : Loc.T("Ничего не найдено.", "Nothing found.");
+            }
+            catch (Exception ex)
+            {
+                scanStatus.Text = Loc.T("Ошибка сканирования: ", "Scan error: ") + ex.Message;
+            }
+            finally
+            {
+                pickBtn.IsEnabled = true;
+            }
+        };
+        pickCombo.SelectionChanged += (_, _) =>
+        {
+            if (pickCombo.SelectedIndex >= 0 && pickCombo.SelectedIndex < scannedEntries.Count)
+            {
+                var sel = scannedEntries[pickCombo.SelectedIndex];
+                titleBox.Text = sel.Title;
+                pathBox.Text = sel.LaunchPath;
+                tidBox.Text = sel.TitleId;
+            }
+        };
+
+        var okBtn = new Button { Content = Loc.T("Добавить", "Add"), Classes = { "primary" }, MinWidth = 110, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var cancelBtn = new Button { Content = Loc.T("Отмена", "Cancel"), MinWidth = 100, HorizontalContentAlignment = HorizontalAlignment.Center };
+
+        var dlg = new Window
+        {
+            Title = isGame ? Loc.T("Добавить игру", "Add Game") : Loc.T("Добавить приложение", "Add App"),
+            Width = 520,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brush.Parse("#191D22"),
+            Foreground = Brush.Parse("#ECEFF3"),
+        };
+
+        LibraryItem? created = null;
+        bool wantAutoCover = false;
+        okBtn.Click += (_, _) =>
+        {
+            var t = (titleBox.Text ?? "").Trim();
+            var p = (pathBox.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(t) && string.IsNullOrWhiteSpace(p))
+            {
+                scanStatus.Text = Loc.T("Укажи название или путь запуска.", "Enter a title or launch path.");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(t))
+            {
+                t = Path.GetFileNameWithoutExtension(p);
+                if (string.Equals(t, "default", StringComparison.OrdinalIgnoreCase))
+                    t = Path.GetFileName(Path.GetDirectoryName(p) ?? "") ?? "Custom";
+            }
+            var baseId = LayoutXmlCodec.SanitizePresetId(t);
+            if (string.IsNullOrWhiteSpace(baseId)) baseId = kind;
+            var id = baseId;
+            int suf = 2;
+            while (_library.Games.Concat(_library.Apps).Any(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+                id = $"{baseId}_{suf++}";
+
+            created = new LibraryItem
+            {
+                Id = id,
+                Kind = kind,
+                Title = t,
+                LaunchPath = p,
+                TitleId = (tidBox.Text ?? "").Trim().ToUpperInvariant(),
+                IconPath = isGame ? "common://ico_64x_controller.png" : "common://ico_64x_Apps.png",
+            };
+            wantAutoCover = autoCoverChk.IsChecked == true;
+            dlg.Close();
+        };
+        cancelBtn.Click += (_, _) => dlg.Close();
+
+        var pathGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(pathBox, 0);
+        Grid.SetColumn(pickBtn, 1);
+        pickBtn.Margin = new Thickness(8, 0, 0, 0);
+        pathGrid.Children.Add(pathBox);
+        pathGrid.Children.Add(pickBtn);
+
+        var btnRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Margin = new Thickness(0, 10, 0, 0),
+            Children = { cancelBtn, okBtn },
+        };
+
+        dlg.Content = new Border
+        {
+            Padding = new Thickness(18),
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = Loc.T("Название", "Title"), FontSize = 11, Foreground = Brush.Parse("#98A2AE") },
+                    titleBox,
+                    new TextBlock { Text = Loc.T("Путь запуска (.xex или @stfs:...)", "Launch path (.xex or @stfs:...)"), FontSize = 11, Foreground = Brush.Parse("#98A2AE"), Margin = new Thickness(0, 6, 0, 0) },
+                    pathGrid,
+                    pickCombo,
+                    scanStatus,
+                    new TextBlock { Text = Loc.T("TitleID (8 hex, необязательно — для точного поиска обложки)", "TitleID (8 hex, optional — for exact cover lookup)"), FontSize = 11, Foreground = Brush.Parse("#98A2AE"), Margin = new Thickness(0, 4, 0, 0) },
+                    tidBox,
+                    autoCoverChk,
+                    btnRow,
+                }
+            }
+        };
+
+        await dlg.ShowDialog(this);
+        if (created == null) return;
+
+        var list = CurrentLibList();
+        list.Add(created);
         _selectedLibIdx = list.Count - 1;
         _store.SaveLibrary(_library);
         UpdateWorkspaceVisibility();
+
+        if (wantAutoCover)
+        {
+            FooterStatus.Text = Loc.T($"Поиск обложки для {created.Title}...", $"Searching cover for {created.Title}...");
+            try
+            {
+                var found = await _covers.SearchCoversAsync(created.Title, created.TitleId, created.Kind);
+                var best = found.FirstOrDefault();
+                if (best != null)
+                {
+                    var jpg = await _covers.DownloadAndFormatTileCoverAsync(best.ImageUrl, best.IsFullWraparound, _accentHex, kind: created.Kind);
+                    created.CoverFile = _store.SaveCoverBytes(created.Id, jpg);
+                    if (string.IsNullOrWhiteSpace(created.TitleId) && !string.IsNullOrWhiteSpace(best.TitleId))
+                        created.TitleId = best.TitleId;
+                    _store.SaveLibrary(_library);
+                    RenderLibraryView();
+                    FooterStatus.Text = Loc.T($"Добавлено + обложка: {created.Title} ({created.CoverFile})", $"Added + cover: {created.Title} ({created.CoverFile})");
+                }
+                else
+                {
+                    FooterStatus.Text = Loc.T($"Добавлено: {created.Title} (обложка не найдена)", $"Added: {created.Title} (cover not found)");
+                }
+            }
+            catch (Exception ex)
+            {
+                FooterStatus.Text = Loc.T($"Добавлено: {created.Title} (ошибка обложки: {ex.Message})", $"Added: {created.Title} (cover error: {ex.Message})");
+            }
+        }
+        else
+        {
+            FooterStatus.Text = Loc.T($"Добавлено: {created.Title}", $"Added: {created.Title}");
+        }
     }
 
     private void OnLibDeleteClick(object? sender, RoutedEventArgs e)

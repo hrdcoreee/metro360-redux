@@ -42,6 +42,7 @@ inline void EditorMountDrive(const char* drive_name, const char* target_device) 
 inline void EditorMountAll() {
     EditorMountDrive("metro360:", "\\Device\\Harddisk0\\Partition1\\Plugins\\metro360");
     EditorMountDrive("hdd1:", "\\Device\\Harddisk0\\Partition1");
+    EditorMountDrive("usb0:", "\\Device\\Mass0");
 }
 
 inline void EditorLog(const char* fmt, ...) {

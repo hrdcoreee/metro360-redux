@@ -36,6 +36,7 @@ enum Mode {
     MODE_ACCENT,
     MODE_LIBRARY,
     MODE_LIB_ADD_XEX,
+    MODE_LIB_BROWSE,
 };
 
 enum KbdTarget {
@@ -44,6 +45,7 @@ enum KbdTarget {
     KBD_TAB_NAME,
     KBD_PRESET_NAME,
     KBD_LIB_TITLE,
+    KBD_LIB_TID,
 };
 
 struct InputState {
@@ -73,6 +75,9 @@ static int           g_lib_count    = 0;
 static bool          g_lib_apps_tab = false;
 static int           g_lib_kbd_idx  = -1;
 static bool          g_launched_for_library = false;
+static BrowseEntry   g_browse[kMaxBrowseEntries];
+static int           g_browse_count = 0;
+static char          g_browse_dir[220] = "";
 
 static char          g_toast[128]   = "";
 static DWORD         g_toast_until  = 0;
@@ -140,6 +145,36 @@ static void PollKeyboard() {
             _snprintf(g_lib[g_lib_kbd_idx].title, sizeof(g_lib[g_lib_kbd_idx].title) - 1, "%s", utf8);
             SaveLibraryJson(g_lib, g_lib_count);
             ShowToast(LocStr("\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xB5 \xD0\xBE\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE", "Title updated"), 1600);
+            g_lib_kbd_idx = -1;
+        } else if (g_kbd_target == KBD_LIB_TID && g_lib_kbd_idx >= 0 && g_lib_kbd_idx < g_lib_count) {
+            char hex_tid[10];
+            size_t hl = 0;
+            for (const char* p = utf8; *p && hl < 8; ++p) {
+                char c = *p;
+                if (c >= 'a' && c <= 'f') c = static_cast<char>(c - 'a' + 'A');
+                if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')) {
+                    hex_tid[hl++] = c;
+                }
+            }
+            hex_tid[hl] = '\0';
+            if (hl == 8) {
+                LibraryEntry& it = g_lib[g_lib_kbd_idx];
+                _snprintf(it.title_id, sizeof(it.title_id) - 1, "%s", hex_tid);
+                it.title_id[sizeof(it.title_id) - 1] = '\0';
+                char out_p[140];
+                _snprintf(out_p, sizeof(out_p) - 1, "metro360:\\covers\\%s.jpg", it.id);
+                out_p[sizeof(out_p) - 1] = '\0';
+                if (DownloadXboxCoverHttp(it.title_id, out_p)) {
+                    _snprintf(it.cover, sizeof(it.cover) - 1, "%s.jpg", it.id);
+                    it.cover[sizeof(it.cover) - 1] = '\0';
+                    ShowToast(LocStr("TitleID + \xD0\xBE\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB0 \xD1\x81\xD0\xBA\xD0\xB0\xD1\x87\xD0\xB0\xD0\xBD\xD0\xB0!", "TitleID + cover downloaded!"), 2400);
+                } else {
+                    ShowToast(LocStr("TitleID \xD1\x81\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD1\x91\xD0\xBD (\xD0\xBE\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB0 \xD0\xBD\xD0\xB5 \xD0\xBD\xD0\xB0\xD0\xB9\xD0\xB4\xD0\xB5\xD0\xBD\xD0\xB0)", "TitleID saved (cover not found)"), 2400);
+                }
+                SaveLibraryJson(g_lib, g_lib_count);
+            } else {
+                ShowToast(LocStr("\xD0\x9D\xD1\x83\xD0\xB6\xD0\xBD\xD0\xBE 8 hex-\xD1\x81\xD0\xB8\xD0\xBC\xD0\xB2\xD0\xBE\xD0\xBB\xD0\xBE\xD0\xB2", "Need 8 hex chars"), 2000);
+            }
             g_lib_kbd_idx = -1;
         } else if (g_kbd_target == KBD_PRESET_NAME) {
             char safe_id[48];
@@ -310,6 +345,12 @@ static void UpdateLogic(const InputState& in) {
         if (in.rt_pressed) {
             g_preset_count = ScanPresets(g_presets, kMaxPresets);
             g_mode = MODE_PRESETS;
+            g_modal_sel = 0;
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_LEFT_THUMB) {
+            g_lib_count = LoadLibraryJson(g_lib, kMaxLibraryItems);
+            g_mode = MODE_LIBRARY;
             g_modal_sel = 0;
             return;
         }
@@ -563,9 +604,17 @@ static void UpdateLogic(const InputState& in) {
             return;
         }
         if (in.pressed & XINPUT_GAMEPAD_START) {
-            g_xex_count = ScanHddXexFiles(g_xex_list, kMaxXexEntries);
-            g_mode = MODE_LIB_ADD_XEX;
+            g_browse_dir[0] = '\0';
+            g_browse_count = ListDirForXex(g_browse_dir, g_browse, kMaxBrowseEntries);
+            g_mode = MODE_LIB_BROWSE;
             g_modal_sel = 0;
+            return;
+        }
+        if (fcnt > 0 && (in.pressed & XINPUT_GAMEPAD_RIGHT_THUMB)) {
+            g_lib_kbd_idx = fidx[g_modal_sel];
+            StartKeyboard(KBD_LIB_TID, in.active_user, g_lib[g_lib_kbd_idx].title_id,
+                          L"TitleID (8 hex)",
+                          IsConsoleRussian() ? L"Например: 4D5307F1 (скачает обложку)" : L"Example: 4D5307F1 (downloads cover)");
             return;
         }
         if (in.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER)) {
@@ -609,7 +658,10 @@ static void UpdateLogic(const InputState& in) {
                     ShowToast(LocStr("\xD0\x9E\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB0 \xD0\xBD\xD0\xB5 \xD0\xBD\xD0\xB0\xD0\xB9\xD0\xB4\xD0\xB5\xD0\xBD\xD0\xB0", "Cover not found"), 2000);
                 }
             } else {
-                ShowToast(LocStr("\xD0\x9D\xD0\xB5\xD1\x82 TitleID (8 hex)", "No 8-hex TitleID"), 1800);
+                g_lib_kbd_idx = fidx[g_modal_sel];
+                StartKeyboard(KBD_LIB_TID, in.active_user, "",
+                              L"TitleID (8 hex)",
+                              IsConsoleRussian() ? L"Введите TitleID для загрузки обложки" : L"Enter TitleID to download cover");
             }
             return;
         }
@@ -657,15 +709,108 @@ static void UpdateLogic(const InputState& in) {
                     LibraryEntry& e = g_lib[g_lib_count];
                     ZeroMemory(&e, sizeof(e));
                     _snprintf(e.kind, sizeof(e.kind) - 1, "%s", g_lib_apps_tab ? "app" : "game");
-                    _snprintf(e.title, sizeof(e.title) - 1, "%s", g_xex_list[g_modal_sel].label);
+                    InferTitleFromXexPath(g_xex_list[g_modal_sel].path, e.title, sizeof(e.title));
                     _snprintf(e.launch, sizeof(e.launch) - 1, "%s", g_xex_list[g_modal_sel].path);
                     _snprintf(e.icon, sizeof(e.icon) - 1, "%s", g_lib_apps_tab ? "common://ico_64x_Apps.png" : "common://ico_64x_controller.png");
+                    ReadXexTitleIdEd(e.launch, e.title_id);
                     SanitizeId(e.title, e.id, sizeof(e.id));
-                    g_lib_kbd_idx = g_lib_count++;
+                    bool got_cov = false;
+                    if (strlen(e.title_id) == 8) {
+                        char out_p[140];
+                        _snprintf(out_p, sizeof(out_p) - 1, "metro360:\\covers\\%s.jpg", e.id);
+                        out_p[sizeof(out_p) - 1] = '\0';
+                        if (DownloadXboxCoverHttp(e.title_id, out_p)) {
+                            _snprintf(e.cover, sizeof(e.cover) - 1, "%s.jpg", e.id);
+                            e.cover[sizeof(e.cover) - 1] = '\0';
+                            got_cov = true;
+                        }
+                    }
+                    g_lib_count++;
                     SaveLibraryJson(g_lib, g_lib_count);
                     g_mode = MODE_LIBRARY;
+                    // Select newly added item within the active kind filter
+                    int fcnt = 0;
+                    const char* want = g_lib_apps_tab ? "app" : "game";
+                    for (int i = 0; i < g_lib_count; ++i) if (_stricmp(g_lib[i].kind, want) == 0) fcnt++;
+                    g_modal_sel = (fcnt > 0) ? (fcnt - 1) : 0;
+                    ShowToast(got_cov ? LocStr("\xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE + \xD0\xBE\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB0!", "Added + cover!") : LocStr("\xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE!", "Added!"), 2000);
+                }
+            }
+        }
+        return;
+    }
+
+    if (g_mode == MODE_LIB_BROWSE) {
+        if (in.pressed & XINPUT_GAMEPAD_X) {
+            g_xex_count = ScanHddXexFiles(g_xex_list, kMaxXexEntries);
+            g_mode = MODE_LIB_ADD_XEX;
+            g_modal_sel = 0;
+            return;
+        }
+        if (in.pressed & XINPUT_GAMEPAD_B) {
+            if (g_browse_dir[0] == '\0') {
+                g_mode = MODE_LIBRARY;
+                g_modal_sel = 0;
+            } else {
+                char* slash = strrchr(g_browse_dir, '\\');
+                if (slash) *slash = '\0';
+                else g_browse_dir[0] = '\0';
+                g_browse_count = ListDirForXex(g_browse_dir, g_browse, kMaxBrowseEntries);
+                g_modal_sel = 0;
+            }
+            return;
+        }
+        if (g_browse_count > 0) {
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_UP)   g_modal_sel = (g_modal_sel - 1 + g_browse_count) % g_browse_count;
+            if (in.pressed & XINPUT_GAMEPAD_DPAD_DOWN) g_modal_sel = (g_modal_sel + 1) % g_browse_count;
+            if (in.pressed & XINPUT_GAMEPAD_A) {
+                const BrowseEntry& be = g_browse[g_modal_sel];
+                if (be.is_dir) {
+                    _snprintf(g_browse_dir, sizeof(g_browse_dir) - 1, "%s", be.full_path);
+                    g_browse_dir[sizeof(g_browse_dir) - 1] = '\0';
+                    g_browse_count = ListDirForXex(g_browse_dir, g_browse, kMaxBrowseEntries);
                     g_modal_sel = 0;
-                    ShowToast(LocStr("\xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE!", "Added!"), 1600);
+                } else if (g_lib_count < kMaxLibraryItems) {
+                    LibraryEntry& e = g_lib[g_lib_count];
+                    ZeroMemory(&e, sizeof(e));
+                    _snprintf(e.kind, sizeof(e.kind) - 1, "%s", g_lib_apps_tab ? "app" : "game");
+                    InferTitleFromXexPath(be.full_path, e.title, sizeof(e.title));
+                    _snprintf(e.launch, sizeof(e.launch) - 1, "%s", be.full_path);
+                    _snprintf(e.icon, sizeof(e.icon) - 1, "%s", g_lib_apps_tab ? "common://ico_64x_Apps.png" : "common://ico_64x_controller.png");
+                    ReadXexTitleIdEd(be.full_path, e.title_id);
+                    char base_id[40];
+                    SanitizeId(e.title, base_id, sizeof(base_id));
+                    _snprintf(e.id, sizeof(e.id) - 1, "%s", base_id);
+                    e.id[sizeof(e.id) - 1] = '\0';
+                    int suffix = 2;
+                    for (;;) {
+                        bool dup = false;
+                        for (int i = 0; i < g_lib_count; ++i) {
+                            if (_stricmp(g_lib[i].id, e.id) == 0) { dup = true; break; }
+                        }
+                        if (!dup) break;
+                        _snprintf(e.id, sizeof(e.id) - 1, "%s_%d", base_id, suffix++);
+                        e.id[sizeof(e.id) - 1] = '\0';
+                    }
+                    bool got_cov = false;
+                    if (strlen(e.title_id) == 8) {
+                        char out_p[140];
+                        _snprintf(out_p, sizeof(out_p) - 1, "metro360:\\covers\\%s.jpg", e.id);
+                        out_p[sizeof(out_p) - 1] = '\0';
+                        if (DownloadXboxCoverHttp(e.title_id, out_p)) {
+                            _snprintf(e.cover, sizeof(e.cover) - 1, "%s.jpg", e.id);
+                            e.cover[sizeof(e.cover) - 1] = '\0';
+                            got_cov = true;
+                        }
+                    }
+                    g_lib_count++;
+                    SaveLibraryJson(g_lib, g_lib_count);
+                    g_mode = MODE_LIBRARY;
+                    int fcnt = 0;
+                    const char* want = g_lib_apps_tab ? "app" : "game";
+                    for (int i = 0; i < g_lib_count; ++i) if (_stricmp(g_lib[i].kind, want) == 0) fcnt++;
+                    g_modal_sel = (fcnt > 0) ? (fcnt - 1) : 0;
+                    ShowToast(got_cov ? LocStr("\xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE + \xD0\xBE\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB0!", "Added + cover!") : LocStr("\xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE!", "Added!"), 2000);
                 }
             }
         }
@@ -838,27 +983,33 @@ static void RenderFrame() {
 
     // Floating circular Xbox 360 bottom legend directly on silver Metro floor (NO heavy black bar!)
     if (g_mode == MODE_CANVAS) {
-        g_gfx.ButtonPill(54,   648, "A", LocStr("\xD0\x98\xD0\xB7\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Edit"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(192,  648, "X", LocStr("\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xBC\xD0\xB5\xD1\x81\xD1\x82\xD0\xB8\xD1\x82\xD1\x8C", "Move"), ARGB(255, 42, 140, 232), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(356,  648, "Y", LocStr("\xD0\xA8\xD0\xB0\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xBD", "Template"), ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(498,  648, "LT", LocStr("\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB8", "Tabs"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(640,  648, "RT", LocStr("\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81\xD0\xB5\xD1\x82\xD1\x8B", "Presets"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(782,  648, "RS", LocStr("\xD0\xA6\xD0\xB2\xD0\xB5\xD1\x82", "Color"), pal.focus_mid, ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(918,  648, "LB/RB", LocStr("\xD0\x92\xD0\xBA\xD0\xBB.", "Tab"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(1078, 648, "START", LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Save"), pal.badge, ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(38,   648, "A", LocStr("\xD0\x98\xD0\xB7\xD0\xBC.", "Edit"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(148,  648, "X", LocStr("\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD0\xBC.", "Move"), ARGB(255, 42, 140, 232), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(274,  648, "Y", LocStr("\xD0\xA8\xD0\xB0\xD0\xB1\xD0\xBB.", "Tpl"), ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(394,  648, "LT", LocStr("\xD0\x92\xD0\xBA\xD0\xBB.", "Tabs"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(516,  648, "RT", LocStr("\xD0\x9F\xD1\x80\xD0\xB5\xD1\x81.", "Presets"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(648,  648, "LS", LocStr("\xD0\x98\xD0\xB3\xD1\x80\xD1\x8B", "Games"), pal.focus_mid, ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(784,  648, "RS", LocStr("\xD0\xA6\xD0\xB2\xD0\xB5\xD1\x82", "Color"), pal.focus_mid, ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(914,  648, "LB/RB", LocStr("\xD0\x92\xD0\xBA\xD0\xBB.", "Tab"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(1078, 648, "START", LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80.", "Save"), pal.badge, ARGB(255, 255, 255, 255));
     } else if (g_mode == MODE_ACCENT) {
         g_gfx.ButtonPill(74,  648, "A", LocStr("\xD0\xA1\xD0\xBE\xD1\x85\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C", "Save"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
         g_gfx.ButtonPill(258, 648, "Y", LocStr("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x82\xD1\x8C \xD0\xB2 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB5", "Apply to Dash"), ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
         g_gfx.ButtonPill(510, 648, "B", LocStr("\xD0\x9E\xD1\x82\xD0\xBC\xD0\xB5\xD0\xBD\xD0\xB0", "Cancel"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
     } else if (g_mode == MODE_LIBRARY) {
-        g_gfx.ButtonPill(52,   648, "A", LocStr("\xD0\x98\xD0\xBC\xD1\x8F", "Rename"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(172,  648, "X", LocStr("\xD0\xA1\xD0\xBA\xD0\xB0\xD0\xBD", "Scan"), ARGB(255, 42, 140, 232), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(304,  648, "Y", LocStr("\xD0\x9E\xD0\xB1\xD0\xBB.", "Cover"), ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(426,  648, "START", LocStr("+.xex", "+.xex"), pal.badge, ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(580,  648, "LT", LocStr("\xD0\x92 \xD0\xB4\xD0\xB0\xD1\x88", "Pin"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(718,  648, "RT", LocStr("\xD0\xA3\xD0\xB4\xD0\xB0\xD0\xBB.", "Del"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(868,  648, "LB/RB", LocStr("\xD0\xA0\xD0\xB0\xD0\xB7\xD0\xB4.", "Tab"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
-        g_gfx.ButtonPill(1056, 648, "B", LocStr("\xD0\x93\xD0\xBE\xD1\x82\xD0\xBE\xD0\xB2\xD0\xBE", "Done"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(36,   648, "A", LocStr("\xD0\x98\xD0\xBC\xD1\x8F", "Name"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(150,  648, "X", LocStr("\xD0\xA1\xD0\xBA\xD0\xB0\xD0\xBD", "Scan"), ARGB(255, 42, 140, 232), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(274,  648, "Y", LocStr("\xD0\x9E\xD0\xB1\xD0\xBB.", "Cover"), ARGB(255, 232, 184, 32), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(398,  648, "RS", "TID", pal.focus_mid, ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(508,  648, "START", "+.xex", pal.badge, ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(658,  648, "LT", LocStr("\xD0\x92 \xD0\xB4\xD0\xB0\xD1\x88", "Pin"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(790,  648, "RT", LocStr("\xD0\xA3\xD0\xB4\xD0\xB0\xD0\xBB.", "Del"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(922,  648, "LB/RB", LocStr("\xD0\xA0\xD0\xB0\xD0\xB7\xD0\xB4.", "Tab"), ARGB(255, 210, 216, 222), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(1100, 648, "B", LocStr("\xD0\x93\xD0\xBE\xD1\x82.", "Done"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
+    } else if (g_mode == MODE_LIB_BROWSE) {
+        g_gfx.ButtonPill(74,  648, "A", LocStr("\xD0\x9E\xD1\x82\xD0\xBA\xD1\x80\xD1\x8B\xD1\x82\xD1\x8C / \xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C", "Open / Add"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(360, 648, "X", LocStr("\xD0\x91\xD1\x8B\xD1\x81\xD1\x82\xD1\x80\xD1\x8B\xD0\xB9 \xD1\x81\xD0\xBF\xD0\xB8\xD1\x81\xD0\xBE\xD0\xBA", "Quick List"), ARGB(255, 42, 140, 232), ARGB(255, 255, 255, 255));
+        g_gfx.ButtonPill(620, 648, "B", LocStr("\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", "Back"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
     } else {
         g_gfx.ButtonPill(74,  648, "A", LocStr("\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C", "Select"), ARGB(255, 56, 200, 40), ARGB(255, 255, 255, 255));
         g_gfx.ButtonPill(242, 648, "B", LocStr("\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4", "Back"), ARGB(255, 216, 56, 52), ARGB(255, 255, 255, 255));
@@ -1043,6 +1194,33 @@ static void RenderFrame() {
                 _snprintf(meta, sizeof(meta) - 1, "%s  %s", it.title_id[0] ? it.title_id : "XEX", it.cover[0] ? "[JPG]" : "[-]");
                 meta[sizeof(meta) - 1] = '\0';
                 g_gfx.TextUtf8(790, iy, 250, 46, meta, FONT_15, it.cover[0] ? pal.badge : ARGB(175, 190, 200, 210), ALIGN_RIGHT, false);
+            }
+        }
+    } else if (g_mode == MODE_LIB_BROWSE) {
+        g_gfx.Rect(0, 0, 1280, 720, ARGB(155, 0, 0, 0));
+        g_gfx.SoftShadow(190, 96, 900, 520);
+        g_gfx.Rect(190, 96, 900, 520, ARGB(248, 24, 28, 33));
+        g_gfx.Rect(190, 96, 900, 5, pal.tile_top);
+
+        g_gfx.TextUtf8(222, 114, 420, 34, g_lib_apps_tab ? LocStr("\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C .xex (\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD0\xB5)", "Pick .xex (App)") : LocStr("\xD0\x92\xD1\x8B\xD0\xB1\xD1\x80\xD0\xB0\xD1\x82\xD1\x8C .xex (\xD0\xB8\xD0\xB3\xD1\x80\xD0\xB0)", "Pick .xex (Game)"), FONT_21B, ARGB(255, 255, 255, 255), ALIGN_LEFT, false);
+        const char* cur_p = g_browse_dir[0] ? g_browse_dir : "hdd1:\\ / usb0:\\";
+        g_gfx.TextUtf8(222, 146, 836, 22, cur_p, FONT_13, pal.badge, ALIGN_LEFT, false);
+
+        if (g_browse_count == 0) {
+            g_gfx.TextUtf8(222, 310, 836, 40, LocStr("\xD0\x9F\xD1\x83\xD1\x81\xD1\x82\xD0\xBE (\xD0\xBD\xD0\xB5\xD1\x82 \xD0\xBF\xD0\xB0\xD0\xBF\xD0\xBE\xD0\xBA \xD0\xB8\xD0\xBB\xD0\xB8 .xex)", "Empty (no folders or .xex)"), FONT_21, ARGB(190, 200, 210, 220), ALIGN_CENTER, false);
+        } else {
+            const int vis = 8;
+            int start = (g_modal_sel >= vis) ? (g_modal_sel - vis + 1) : 0;
+            for (int i = 0; i < vis && (start + i) < g_browse_count; ++i) {
+                int idx = start + i;
+                const BrowseEntry& be = g_browse[idx];
+                float iy = 180.0f + i * 50.0f;
+                bool act = (idx == g_modal_sel);
+                if (act) g_gfx.GradV(222, iy, 836, 44, pal.focus_top, pal.tile_bot, 6);
+                else     g_gfx.Rect(222, iy, 836, 44, ARGB(255, 36, 41, 48));
+                g_gfx.Glyph(be.is_dir ? "folder" : "hdd", 248, iy + 22, 20, be.is_dir ? pal.badge : ARGB(255, 255, 255, 255), 0);
+                g_gfx.TextUtf8(276, iy, 680, 44, be.name, act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, act);
+                g_gfx.TextUtf8(960, iy, 80, 44, be.is_dir ? "[DIR]" : "[XEX]", FONT_13, ARGB(185, 205, 215, 225), ALIGN_RIGHT, false);
             }
         }
     } else if (g_mode == MODE_ACTIONS || g_mode == MODE_XEX || g_mode == MODE_LIB_ADD_XEX || g_mode == MODE_TABS || g_mode == MODE_PRESETS || g_mode == MODE_SAVE_MENU) {

@@ -1007,10 +1007,15 @@ int ScanHddXexFiles(XexEntry* out_list, int max_count) {
         "hdd1:\\Apps",
         "hdd1:\\Utils",
         "hdd1:\\Games",
+        "hdd1:\\Ports",
         "hdd1:\\Homebrew",
         "hdd1:\\Plugins\\metro360\\editor",
+        "usb0:\\Games",
+        "usb0:\\Ports",
+        "usb0:\\Apps",
+        "usb0:\\Homebrew",
     };
-    for (int i = 0; i < 5 && count < max_count; ++i) {
+    for (int i = 0; i < 10 && count < max_count; ++i) {
         ScanDirXex(roots[i], 0, out_list, &count, max_count);
     }
     return count;
@@ -1242,10 +1247,11 @@ static bool ReadXexTidEd(const char* path, char out_tid[9]) {
             DWORD tid = 0;
             if (val + 0x10u <= got) {
                 tid = *reinterpret_cast<const DWORD*>(hdr + val + 0x0Cu);
-                found = (tid != 0);
+                found = (tid != 0 && tid != 0xFFFF0000u && tid != 0xFFFFFFFFu);
             } else if (SetFilePointer(h, static_cast<LONG>(val + 0x0Cu), NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER) {
                 DWORD g2 = 0;
-                if (ReadFile(h, &tid, 4, &g2, NULL) && g2 == 4 && tid != 0) found = true;
+                if (ReadFile(h, &tid, 4, &g2, NULL) && g2 == 4 &&
+                    tid != 0 && tid != 0xFFFF0000u && tid != 0xFFFFFFFFu) found = true;
             }
             if (found) {
                 _snprintf(out_tid, 9, "%08lX", static_cast<unsigned long>(tid));
@@ -1516,7 +1522,114 @@ int ScanConsoleMedia(LibraryEntry* out_items, int count, int max_count) {
     ScanLibXexRec("hdd1:\\Apps",      "app",  0, out_items, &count, max_count);
     ScanLibXexRec("hdd1:\\Utils",     "app",  0, out_items, &count, max_count);
     ScanLibXexRec("hdd1:\\Homebrew",  "app",  0, out_items, &count, max_count);
+    ScanLibXexRec("usb0:\\Games",     "game", 0, out_items, &count, max_count);
+    ScanLibXexRec("usb0:\\Ports",     "game", 0, out_items, &count, max_count);
+    ScanLibXexRec("usb0:\\Apps",      "app",  0, out_items, &count, max_count);
+    ScanLibXexRec("usb0:\\Homebrew",  "app",  0, out_items, &count, max_count);
     return count;
+}
+
+bool ReadXexTitleIdEd(const char* xex_path, char out_tid[9]) {
+    return ReadXexTidEd(xex_path, out_tid);
+}
+
+void InferTitleFromXexPath(const char* xex_path, char* out_title, size_t cap) {
+    if (!out_title || cap == 0) return;
+    out_title[0] = '\0';
+    if (!xex_path || !xex_path[0]) return;
+
+    char tmp[220];
+    CopyStr(tmp, sizeof(tmp), xex_path);
+    char* slash = strrchr(tmp, '\\');
+    const char* fname = slash ? (slash + 1) : tmp;
+    if (_stricmp(fname, "default.xex") == 0 && slash && slash > tmp) {
+        *slash = '\0';
+        char* pslash = strrchr(tmp, '\\');
+        fname = pslash ? (pslash + 1) : tmp;
+    }
+
+    char clean[96];
+    CopyStr(clean, sizeof(clean), fname);
+    size_t len = strlen(clean);
+    if (len > 4 && _stricmp(clean + len - 4, ".xex") == 0) {
+        clean[len - 4] = '\0';
+    }
+    for (char* p = clean; *p; ++p) {
+        if (*p == '_') *p = ' ';
+    }
+    if (clean[0] == '\0') CopyStr(clean, sizeof(clean), "Custom Title");
+    CopyStr(out_title, cap, clean);
+}
+
+static int CmpBrowseEntry(const void* a, const void* b) {
+    const BrowseEntry* ea = static_cast<const BrowseEntry*>(a);
+    const BrowseEntry* eb = static_cast<const BrowseEntry*>(b);
+    if (ea->is_dir != eb->is_dir) return ea->is_dir ? -1 : 1;
+    return _stricmp(ea->name, eb->name);
+}
+
+int ListDirForXex(const char* dir_path, BrowseEntry* out_list, int max_count) {
+    if (!out_list || max_count <= 0) return 0;
+    int cnt = 0;
+
+    if (!dir_path || dir_path[0] == '\0') {
+        CopyStr(out_list[cnt].name, sizeof(out_list[cnt].name), "hdd1:\\");
+        CopyStr(out_list[cnt].full_path, sizeof(out_list[cnt].full_path), "hdd1:");
+        out_list[cnt].is_dir = true;
+        cnt++;
+
+        if (cnt < max_count) {
+            WIN32_FIND_DATAA ufd;
+            HANDLE hu = FindFirstFileA("usb0:\\*", &ufd);
+            if (hu != INVALID_HANDLE_VALUE) {
+                FindClose(hu);
+                CopyStr(out_list[cnt].name, sizeof(out_list[cnt].name), "usb0:\\");
+                CopyStr(out_list[cnt].full_path, sizeof(out_list[cnt].full_path), "usb0:");
+                out_list[cnt].is_dir = true;
+                cnt++;
+            }
+        }
+        return cnt;
+    }
+
+    char clean_dir[220];
+    CopyStr(clean_dir, sizeof(clean_dir), dir_path);
+    size_t dlen = strlen(clean_dir);
+    while (dlen > 0 && clean_dir[dlen - 1] == '\\') {
+        clean_dir[--dlen] = '\0';
+    }
+
+    char pat[256];
+    _snprintf(pat, sizeof(pat) - 1, "%s\\*", clean_dir);
+    pat[sizeof(pat) - 1] = '\0';
+
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+
+    do {
+        if (fd.cFileName[0] == '.' &&
+            (fd.cFileName[1] == '\0' || (fd.cFileName[1] == '.' && fd.cFileName[2] == '\0'))) {
+            continue;
+        }
+        bool is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (!is_dir) {
+            size_t flen = strlen(fd.cFileName);
+            if (flen <= 4 || _stricmp(fd.cFileName + flen - 4, ".xex") != 0) continue;
+        }
+        if (cnt >= max_count) break;
+        BrowseEntry& e = out_list[cnt++];
+        CopyStr(e.name, sizeof(e.name), fd.cFileName);
+        _snprintf(e.full_path, sizeof(e.full_path) - 1, "%s\\%s", clean_dir, fd.cFileName);
+        e.full_path[sizeof(e.full_path) - 1] = '\0';
+        e.is_dir = is_dir;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+
+    if (cnt > 1) {
+        qsort(out_list, static_cast<size_t>(cnt), sizeof(BrowseEntry), CmpBrowseEntry);
+    }
+    return cnt;
 }
 
 bool DownloadXboxCoverHttp(const char* title_id, const char* out_jpg_path) {
