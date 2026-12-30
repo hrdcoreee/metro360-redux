@@ -114,6 +114,8 @@ bool GfxContext::Init() {
         return false;
     }
     cover_brush = NULL;
+    cover_w = 0;
+    cover_h = 0;
     cover_cache_uri[0] = '\0';
 
     // Register SIL OFL OpenSans (full Cyrillic support!)
@@ -297,6 +299,8 @@ void GfxContext::InvalidateCoverCache() {
         XuiDestroyBrush(cover_brush);
         cover_brush = NULL;
     }
+    cover_w = 0;
+    cover_h = 0;
     cover_cache_uri[0] = '\0';
 }
 
@@ -315,15 +319,34 @@ bool GfxContext::DrawCoverImage(const char* file_uri, float x, float y, float w,
         HRESULT hr = XuiCreateTextureBrush(wuri, &br);
         if (SUCCEEDED(hr) && br) {
             cover_brush = br;
+            UINT bw = 0, bh = 0;
+            HRESULT hr_dim = XuiBrushGetDims(br, &bw, &bh);
+            if (SUCCEEDED(hr_dim) && bw > 0 && bh > 0) {
+                cover_w = bw;
+                cover_h = bh;
+            } else {
+                cover_w = 438;
+                cover_h = 600;
+            }
+            EditorLog("Cover loaded: %s (%ux%u, dim_hr=0x%08lX)", file_uri, cover_w, cover_h, static_cast<unsigned long>(hr_dim));
+        } else {
+            EditorLog("Cover load failed: %s (hr=0x%08lX)", file_uri, static_cast<unsigned long>(hr));
         }
         _snprintf(cover_cache_uri, sizeof(cover_cache_uri) - 1, "%s", file_uri);
         cover_cache_uri[sizeof(cover_cache_uri) - 1] = '\0';
     }
-    if (!cover_brush) return false;
-    SetIdentityXForm(dc, 0.0f, 0.0f);
+    if (!cover_brush || cover_w == 0 || cover_h == 0) return false;
+
+    D3DXMATRIX xform;
+    D3DXMatrixIdentity(&xform);
+    xform._11 = w / static_cast<float>(cover_w);
+    xform._22 = h / static_cast<float>(cover_h);
+    xform._41 = x;
+    xform._42 = y;
+    XuiRenderSetTransform(dc, &xform);
     XuiSelectBrush(dc, cover_brush);
     XuiSetColorFactor(dc, 0xFFFFFFFF);
-    XUIRect r(x, y, x + w, y + h);
+    XUIRect r(0.0f, 0.0f, static_cast<float>(cover_w), static_cast<float>(cover_h));
     XuiFillRect(dc, &r);
     return true;
 }

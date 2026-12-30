@@ -1313,7 +1313,7 @@ static void RenderFrame() {
             g_gfx.TextUtf8(964, ry, 62, 40, vtxt, FONT_18B, ARGB(255, 255, 255, 255), ALIGN_RIGHT, false);
         }
     } else if (g_mode == MODE_LIBRARY) {
-        g_gfx.Rect(0, 0, 1280, 720, ARGB(150, 0, 0, 0));
+        g_gfx.Rect(0, 0, 1280, 634, ARGB(150, 0, 0, 0));
         g_gfx.SoftShadow(56, 82, 1168, 536);
         g_gfx.Rect(56, 82, 1168, 536, ARGB(248, 24, 28, 33));
         g_gfx.Rect(56, 82, 1168, 5, pal.tile_top);
@@ -1388,7 +1388,7 @@ static void RenderFrame() {
     } else if (g_mode == MODE_LIB_EDIT && g_lib_edit_idx >= 0 && g_lib_edit_idx < g_lib_count) {
         const LibraryEntry& it = g_lib[g_lib_edit_idx];
         bool is_app = (_stricmp(it.kind, "app") == 0);
-        g_gfx.Rect(0, 0, 1280, 720, ARGB(155, 0, 0, 0));
+        g_gfx.Rect(0, 0, 1280, 634, ARGB(155, 0, 0, 0));
         g_gfx.SoftShadow(170, 76, 940, 548);
         g_gfx.Rect(170, 76, 940, 548, ARGB(248, 24, 28, 33));
         g_gfx.Rect(170, 76, 940, 5, pal.tile_top);
@@ -1444,7 +1444,7 @@ static void RenderFrame() {
             g_gfx.TextUtf8(544, iy, 514, 44, labels[i], act ? FONT_18B : FONT_18, ARGB(255, 255, 255, 255), ALIGN_LEFT, act);
         }
     } else if (g_mode == MODE_LIB_BROWSE) {
-        g_gfx.Rect(0, 0, 1280, 720, ARGB(155, 0, 0, 0));
+        g_gfx.Rect(0, 0, 1280, 634, ARGB(155, 0, 0, 0));
         g_gfx.SoftShadow(190, 96, 900, 520);
         g_gfx.Rect(190, 96, 900, 520, ARGB(248, 24, 28, 33));
         g_gfx.Rect(190, 96, 900, 5, pal.tile_top);

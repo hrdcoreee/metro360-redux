@@ -1200,6 +1200,42 @@ static void JsonEscape(const char* in, char* out, size_t cap) {
     out[j] = '\0';
 }
 
+static void Utf8AppendCodepoint(char* out, size_t cap, size_t* io_j, unsigned int cp) {
+    if (cp < 0x80u) {
+        if (*io_j + 1 < cap) out[(*io_j)++] = static_cast<char>(cp);
+    } else if (cp < 0x800u) {
+        if (*io_j + 2 < cap) {
+            out[(*io_j)++] = static_cast<char>(0xC0u | (cp >> 6));
+            out[(*io_j)++] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        }
+    } else if (cp < 0x10000u) {
+        if (*io_j + 3 < cap) {
+            out[(*io_j)++] = static_cast<char>(0xE0u | (cp >> 12));
+            out[(*io_j)++] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+            out[(*io_j)++] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        }
+    } else if (cp <= 0x10FFFFu) {
+        if (*io_j + 4 < cap) {
+            out[(*io_j)++] = static_cast<char>(0xF0u | (cp >> 18));
+            out[(*io_j)++] = static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu));
+            out[(*io_j)++] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+            out[(*io_j)++] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        }
+    }
+}
+
+static bool ParseHex4(const char* p, const char* end, unsigned int* out_val) {
+    if (p + 4 > end) return false;
+    unsigned int v = 0;
+    for (int i = 0; i < 4; ++i) {
+        int d = HexValEd(p[i]);
+        if (d < 0) return false;
+        v = (v << 4) | static_cast<unsigned int>(d);
+    }
+    *out_val = v;
+    return true;
+}
+
 static bool JsonReadField(const char* obj_start, const char* obj_end, const char* key, char* out, size_t cap) {
     if (!out || cap == 0) return false;
     out[0] = '\0';
@@ -1218,7 +1254,35 @@ static bool JsonReadField(const char* obj_start, const char* obj_end, const char
     while (p < obj_end && *p != '"' && j + 1 < cap) {
         if (*p == '\\' && (p + 1) < obj_end) {
             ++p;
-            out[j++] = *p++;
+            char esc = *p++;
+            if (esc == 'u') {
+                unsigned int cp = 0;
+                if (ParseHex4(p, obj_end, &cp)) {
+                    p += 4;
+                    if (cp >= 0xD800u && cp <= 0xDBFFu && (p + 6) <= obj_end && p[0] == '\\' && p[1] == 'u') {
+                        unsigned int low = 0;
+                        if (ParseHex4(p + 2, obj_end, &low) && low >= 0xDC00u && low <= 0xDFFFu) {
+                            p += 6;
+                            cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
+                        }
+                    }
+                    Utf8AppendCodepoint(out, cap, &j, cp);
+                } else {
+                    out[j++] = 'u';
+                }
+            } else if (esc == 'n') {
+                out[j++] = '\n';
+            } else if (esc == 'r') {
+                out[j++] = '\r';
+            } else if (esc == 't') {
+                out[j++] = '\t';
+            } else if (esc == 'b') {
+                out[j++] = '\b';
+            } else if (esc == 'f') {
+                out[j++] = '\f';
+            } else {
+                out[j++] = esc;
+            }
         } else {
             out[j++] = *p++;
         }
