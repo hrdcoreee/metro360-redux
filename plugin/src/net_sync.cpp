@@ -8,6 +8,7 @@
 #include "kernel_ext.h"
 #include "accent.h"
 #include "library_scan.h"
+#include "library_inject.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,10 +52,6 @@ const char* kLayoutsDir       = "metro360:\\layouts";
 const char* kPreviewsDir      = "metro360:\\previews";
 const char* kCoversDir        = "metro360:\\covers";
 const char* kLibraryPath      = "metro360:\\library.json";
-const char* kMyGamesPath      = "metro360:\\mygames.xml";
-const char* kMyGamesEnPath    = "metro360:\\mygames_en.xml";
-const char* kMyAppsPath       = "metro360:\\myapps.xml";
-const char* kMyAppsEnPath     = "metro360:\\myapps_en.xml";
 const char* kActiveLayoutPath = "metro360:\\active_layout.txt";
 
 static volatile LONG*    g_running = NULL;
@@ -553,31 +550,9 @@ static void HandleClient(SOCKET client) {
         } else if (_strnicmp(line, "PUT_LIBRARY ", 12) == 0) {
             DWORD sz = static_cast<DWORD>(strtoul(line + 12, NULL, 10));
             if (ReceiveAndWriteFile(client, kLibraryPath, sz, false, false, true)) {
-                SyncLog("PUT_LIBRARY ok (%lu B)", static_cast<unsigned long>(sz));
-            }
-        } else if (_stricmp(line, "GET_GAMES") == 0) {
-            SendFileResponse(client, kMyGamesPath);
-        } else if (_strnicmp(line, "PUT_GAMES ", 10) == 0) {
-            DWORD sz = static_cast<DWORD>(strtoul(line + 10, NULL, 10));
-            if (ReceiveAndWriteFile(client, kMyGamesPath, sz, true, false)) {
-                SyncLog("PUT_GAMES ok (%lu B)", static_cast<unsigned long>(sz));
-            }
-        } else if (_strnicmp(line, "PUT_GAMES_EN ", 13) == 0) {
-            DWORD sz = static_cast<DWORD>(strtoul(line + 13, NULL, 10));
-            if (ReceiveAndWriteFile(client, kMyGamesEnPath, sz, true, false)) {
-                SyncLog("PUT_GAMES_EN ok (%lu B)", static_cast<unsigned long>(sz));
-            }
-        } else if (_stricmp(line, "GET_APPS") == 0) {
-            SendFileResponse(client, kMyAppsPath);
-        } else if (_strnicmp(line, "PUT_APPS ", 9) == 0) {
-            DWORD sz = static_cast<DWORD>(strtoul(line + 9, NULL, 10));
-            if (ReceiveAndWriteFile(client, kMyAppsPath, sz, true, false)) {
-                SyncLog("PUT_APPS ok (%lu B)", static_cast<unsigned long>(sz));
-            }
-        } else if (_strnicmp(line, "PUT_APPS_EN ", 12) == 0) {
-            DWORD sz = static_cast<DWORD>(strtoul(line + 12, NULL, 10));
-            if (ReceiveAndWriteFile(client, kMyAppsEnPath, sz, true, false)) {
-                SyncLog("PUT_APPS_EN ok (%lu B)", static_cast<unsigned long>(sz));
+                metro360::MarkLibraryDirty();
+                int cnt = metro360::LoadLibraryFromDisk(true);
+                SyncLog("PUT_LIBRARY ok (%lu B, loaded=%d)", static_cast<unsigned long>(sz), cnt);
             }
         } else if (_strnicmp(line, "GET_COVER ", 10) == 0) {
             const char* name = line + 10;

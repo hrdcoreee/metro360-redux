@@ -139,7 +139,6 @@ static void PollKeyboard() {
         } else if (g_kbd_target == KBD_LIB_TITLE && g_lib_kbd_idx >= 0 && g_lib_kbd_idx < g_lib_count) {
             _snprintf(g_lib[g_lib_kbd_idx].title, sizeof(g_lib[g_lib_kbd_idx].title) - 1, "%s", utf8);
             SaveLibraryJson(g_lib, g_lib_count);
-            RebuildLibraryManifests(g_lib, g_lib_count);
             ShowToast(LocStr("\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xB5 \xD0\xBE\xD0\xB1\xD0\xBD\xD0\xBE\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE", "Title updated"), 1600);
             g_lib_kbd_idx = -1;
         } else if (g_kbd_target == KBD_PRESET_NAME) {
@@ -556,7 +555,6 @@ static void UpdateLogic(const InputState& in) {
 
         if (in.pressed & XINPUT_GAMEPAD_B) {
             SaveLibraryJson(g_lib, g_lib_count);
-            RebuildLibraryManifests(g_lib, g_lib_count);
             if (g_launched_for_library) {
                 XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
                 return;
@@ -583,7 +581,6 @@ static void UpdateLogic(const InputState& in) {
             int before = g_lib_count;
             g_lib_count = ScanConsoleMedia(g_lib, g_lib_count, kMaxLibraryItems);
             SaveLibraryJson(g_lib, g_lib_count);
-            RebuildLibraryManifests(g_lib, g_lib_count);
             char msg[80];
             _snprintf(msg, sizeof(msg) - 1, LocStr("\xD0\x9D\xD0\xB0\xD0\xB9\xD0\xB4\xD0\xB5\xD0\xBD\xD0\xBE \xD0\xBD\xD0\xBE\xD0\xB2\xD1\x8B\xD1\x85: %d", "Added new: %d"), g_lib_count - before);
             msg[sizeof(msg) - 1] = '\0';
@@ -607,7 +604,6 @@ static void UpdateLogic(const InputState& in) {
                     _snprintf(it.cover, sizeof(it.cover) - 1, "%s.jpg", it.id);
                     it.cover[sizeof(it.cover) - 1] = '\0';
                     SaveLibraryJson(g_lib, g_lib_count);
-                    RebuildLibraryManifests(g_lib, g_lib_count);
                     ShowToast(LocStr("\xD0\x9E\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB0 \xD1\x81\xD0\xBA\xD0\xB0\xD1\x87\xD0\xB0\xD0\xBD\xD0\xB0!", "Cover downloaded!"), 2200);
                 } else {
                     ShowToast(LocStr("\xD0\x9E\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB0 \xD0\xBD\xD0\xB5 \xD0\xBD\xD0\xB0\xD0\xB9\xD0\xB4\xD0\xB5\xD0\xBD\xD0\xB0", "Cover not found"), 2000);
@@ -641,7 +637,6 @@ static void UpdateLogic(const InputState& in) {
             for (int i = rem_idx; i + 1 < g_lib_count; ++i) g_lib[i] = g_lib[i + 1];
             g_lib_count--;
             SaveLibraryJson(g_lib, g_lib_count);
-            RebuildLibraryManifests(g_lib, g_lib_count);
             ShowToast(LocStr("\xD0\xA3\xD0\xB4\xD0\xB0\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE", "Deleted"), 1200);
             return;
         }
@@ -668,7 +663,6 @@ static void UpdateLogic(const InputState& in) {
                     SanitizeId(e.title, e.id, sizeof(e.id));
                     g_lib_kbd_idx = g_lib_count++;
                     SaveLibraryJson(g_lib, g_lib_count);
-                    RebuildLibraryManifests(g_lib, g_lib_count);
                     g_mode = MODE_LIBRARY;
                     g_modal_sel = 0;
                     ShowToast(LocStr("\xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xBE!", "Added!"), 1600);

@@ -41,6 +41,8 @@ LONG XexGetProcedureAddress(HANDLE Hand, DWORD Ordinal, PVOID Address);
 BOOL MmIsAddressValid(PVOID Address);
 ULONG DbgPrint(const char* Format, ...);
 VOID HalReturnToFirmware(DWORD Routine);
+VOID ExAcquireReadWriteLockExclusive(PVOID Lock);
+VOID ExReleaseReadWriteLock(PVOID Lock);
 
 }  // extern "C"
 

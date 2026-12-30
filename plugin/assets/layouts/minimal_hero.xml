@@ -18,8 +18,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>epix://metro360_mygames.xml</param>
+                        <cmd>EcNavToURI</cmd>
+                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -102,8 +102,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>epix://metro360_mygames.xml</param>
+                        <cmd>EcNavToURI</cmd>
+                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -158,8 +158,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>epix://metro360_mygames.xml</param>
+                        <cmd>EcNavToURI</cmd>
+                        <param>gameslibrary:_RootTitle=%slot_description%;</param>
                     </onclick>
                 </slot>
             </slotgroup>
@@ -181,8 +181,8 @@
                     <onclick>
                         <button>A</button>
                         <action>EpixCmd</action>
-                        <cmd>EcNavToLocalEpixManifest</cmd>
-                        <param>epix://metro360_myapps.xml</param>
+                        <cmd>EcNavToURI</cmd>
+                        <param>applibrary:_LibraryType=apps;</param>
                     </onclick>
                 </slot>
             </slotgroup>

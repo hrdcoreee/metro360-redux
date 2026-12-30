@@ -321,10 +321,10 @@ public static class Catalog
     public static readonly IReadOnlyList<ActionPresetDef> Actions = new List<ActionPresetDef>
     {
         new("disc", "Диск в приводе (DiscInTray)", true, "slot://DiscInTray", "", "", "", "common://ico_64x_installedgame.png", "Диск в приводе", "DiscInTray", false),
-        new("games", "Мои игры", false, "", "EcNavToLocalEpixManifest", "epix://metro360_mygames.xml", "", "common://ico_64x_controller.png", "Мои игры", "My Games", false),
+        new("games", "Мои игры", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "Мои игры", "My Games", false),
         new("stockgames", "Системная библиотека игр", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_games.png", "Системная библиотека", "StockGames", false),
         new("recent", "Недавние (Quickplay)", false, "", "EcNavToURI", "contentlibrary:_SlotCount=10;SortOrder=2;_Launch=true;_Quickplay", "", "common://ico_64x_clock.png", "Недавние", "Recent", false),
-        new("apps", "Приложения", false, "", "EcNavToLocalEpixManifest", "epix://metro360_myapps.xml", "", "common://ico_64x_Apps.png", "Приложения", "Apps", false),
+        new("apps", "Приложения", false, "", "EcNavToURI", "applibrary:_LibraryType=apps;", "", "common://ico_64x_Apps.png", "Приложения", "Apps", false),
         new("store", "Магазин Metro360", false, "", "EcNavToLocalEpixManifest", "epix://metro360_store.xml", "", "common://ico_64x_Marketplace.png", "Магазин", "Store", false),
         new("layouts", "Макет дашборда (Переключатель)", false, "", "EcNavToLocalEpixManifest", "epix://metro360_layouts.xml", "", "common://ico_64x_changeTheme.png", "Макет дашборда", "Layouts", false),
         new("editor", "Редактор макета (на консоли)", false, "", "EcLaunchLocalTitle", @"hdd1:\Plugins\metro360\editor\MetroLayoutEditor.xex", "", "common://ico_64x_addEditText.png", "Редактор макета", "LayoutEditor", false),

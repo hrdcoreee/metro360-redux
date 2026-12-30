@@ -329,16 +329,6 @@ public sealed class MetroSyncClient
         progress?.Report(Loc.T("Отправка library.json...", "Uploading library.json..."));
         await PutBinaryAsync(host, $"PUT_LIBRARY {libBytes.Length}", libBytes);
 
-        var gRu = await File.ReadAllBytesAsync(store.MyGamesXmlPath);
-        var gEn = await File.ReadAllBytesAsync(store.MyGamesEnXmlPath);
-        await PutBinaryAsync(host, $"PUT_GAMES {gRu.Length}", gRu);
-        await PutBinaryAsync(host, $"PUT_GAMES_EN {gEn.Length}", gEn);
-
-        var aRu = await File.ReadAllBytesAsync(store.MyAppsXmlPath);
-        var aEn = await File.ReadAllBytesAsync(store.MyAppsEnXmlPath);
-        await PutBinaryAsync(host, $"PUT_APPS {aRu.Length}", aRu);
-        await PutBinaryAsync(host, $"PUT_APPS_EN {aEn.Length}", aEn);
-
         var allCovers = lib.Games.Concat(lib.Apps)
             .Select(x => x.CoverFile)
             .Where(c => !string.IsNullOrWhiteSpace(c))
@@ -356,8 +346,11 @@ public sealed class MetroSyncClient
             await PutBinaryAsync(host, $"PUT_COVER {cov} {cbytes.Length}", cbytes);
         }
 
+        progress?.Report(Loc.T("Обновление дашборда (Мои игры / Приложения)...", "Reloading dashboard (My Games / Apps)..."));
+        await ReloadDashAsync(host);
+
         progress?.Report(Loc.T(
-            $"Синхронизировано: игр {lib.Games.Count}, приложений {lib.Apps.Count}, обложек {allCovers.Count}",
-            $"Synced: {lib.Games.Count} games, {lib.Apps.Count} apps, {allCovers.Count} covers"));
+            $"Синхронизировано в системные Мои игры / Приложения: игр {lib.Games.Count}, приложений {lib.Apps.Count}, обложек {allCovers.Count}",
+            $"Synced to stock My Games / Apps: {lib.Games.Count} games, {lib.Apps.Count} apps, {allCovers.Count} covers"));
     }
 }

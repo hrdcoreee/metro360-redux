@@ -18,10 +18,6 @@ public sealed class PresetStore
     public string AccentConfigPath { get; }
     public string CoversDir { get; }
     public string LibraryJsonPath { get; }
-    public string MyGamesXmlPath { get; }
-    public string MyGamesEnXmlPath { get; }
-    public string MyAppsXmlPath { get; }
-    public string MyAppsEnXmlPath { get; }
 
     public PresetStore()
     {
@@ -36,10 +32,6 @@ public sealed class PresetStore
             ActiveDashHomePath = Path.Combine(repoAssets, "dashhome.xml");
             AccentConfigPath = Path.Combine(repoAssets, "accent.txt");
             LibraryJsonPath = Path.Combine(repoAssets, "library.json");
-            MyGamesXmlPath = Path.Combine(repoAssets, "mygames.xml");
-            MyGamesEnXmlPath = Path.Combine(repoAssets, "mygames_en.xml");
-            MyAppsXmlPath = Path.Combine(repoAssets, "myapps.xml");
-            MyAppsEnXmlPath = Path.Combine(repoAssets, "myapps_en.xml");
         }
         else
         {
@@ -52,10 +44,6 @@ public sealed class PresetStore
             ActiveDashHomePath = Path.Combine(baseDir, "dashhome.xml");
             AccentConfigPath = Path.Combine(baseDir, "accent.txt");
             LibraryJsonPath = Path.Combine(baseDir, "library.json");
-            MyGamesXmlPath = Path.Combine(baseDir, "mygames.xml");
-            MyGamesEnXmlPath = Path.Combine(baseDir, "mygames_en.xml");
-            MyAppsXmlPath = Path.Combine(baseDir, "myapps.xml");
-            MyAppsEnXmlPath = Path.Combine(baseDir, "myapps_en.xml");
         }
         IndexPath = Path.Combine(LayoutsDir, "presets.json");
 
@@ -165,10 +153,6 @@ public sealed class PresetStore
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         });
         File.WriteAllText(LibraryJsonPath, json);
-        File.WriteAllText(MyGamesXmlPath, LayoutXmlCodec.BuildLibraryHubXml("game", lib.Games, AppLang.Ru));
-        File.WriteAllText(MyGamesEnXmlPath, LayoutXmlCodec.BuildLibraryHubXml("game", lib.Games, AppLang.En));
-        File.WriteAllText(MyAppsXmlPath, LayoutXmlCodec.BuildLibraryHubXml("app", lib.Apps, AppLang.Ru));
-        File.WriteAllText(MyAppsEnXmlPath, LayoutXmlCodec.BuildLibraryHubXml("app", lib.Apps, AppLang.En));
     }
 
     public string SaveCoverBytes(string itemId, byte[] jpegBytes)

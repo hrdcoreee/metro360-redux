@@ -161,6 +161,5 @@ void SanitizeId(const char* in, char* out, size_t out_cap);
 
 int  LoadLibraryJson(LibraryEntry* out_items, int max_count);
 bool SaveLibraryJson(const LibraryEntry* items, int count);
-bool RebuildLibraryManifests(const LibraryEntry* items, int count);
 int  ScanConsoleMedia(LibraryEntry* out_items, int count, int max_count);
 bool DownloadXboxCoverHttp(const char* title_id, const char* out_jpg_path);

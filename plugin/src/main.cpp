@@ -18,6 +18,7 @@
 #include "net_sync.h"
 #include "loc_xml.h"
 #include "accent.h"
+#include "library_inject.h"
 
 namespace metro360 {
 volatile ULONG g_accent_rgb      = kDefaultAccentRgb;
@@ -25,6 +26,13 @@ volatile LONG  g_accent_enabled  = 0;
 volatile float g_accent_target_h = 120.0f;
 volatile float g_accent_s_scale  = 1.0f;
 volatile float g_accent_v_scale  = 1.0f;
+
+CRITICAL_SECTION g_lib_cs;
+volatile LONG    g_lib_cs_state  = 0;
+volatile LONG    g_lib_loaded    = 0;
+volatile LONG    g_lib_dirty     = 1;
+LibraryItem      g_lib_items[kMaxLibraryItems];
+int              g_lib_count     = 0;
 }  // namespace metro360
 
 namespace {
@@ -43,6 +51,21 @@ const ULONG kAddrDashGradBrush     = 0x92220260u;
 const ULONG kAddrDashColorFactor   = 0x9221B0D8u;
 const ULONG kAddrDashPngLoader1    = 0x92880658u;
 const ULONG kAddrDashPngLoader2    = 0x9226E848u;
+
+// Verified addresses in dash.xex 2.0.17559.0 SystemExtPartition (Flash dash.xex = +0xA00)
+const ULONG kAddrEnumDeviceContent = 0x92263F40u;
+const ULONG kAddrInsertSortedEntry = 0x922605C8u;
+const ULONG kAddrAddTitleInfo      = 0x922BDBA0u;
+const ULONG kAddrTitleGetData      = 0x922C0D28u;
+const ULONG kAddrTitleLaunch       = 0x922C0EF0u;
+const ULONG kAddrLaunchContent     = 0x92188E60u;
+
+const ULONG kExpEnumDeviceContent[4] = { 0x7D8802A6u, 0x4BF342D5u, 0x9421FF60u, 0x7C7D1B78u };
+const ULONG kExpInsertSortedEntry[4] = { 0x7D8802A6u, 0x4BF37C55u, 0x9421FF70u, 0x81630004u };
+const ULONG kExpAddTitleInfo[4]      = { 0x7D8802A6u, 0x9181FFF8u, 0xFBC1FFE8u, 0xFBE1FFF0u };
+const ULONG kExpTitleGetData[4]      = { 0x80C30454u, 0x38600000u, 0x2B060000u, 0x4D9A0020u };
+const ULONG kExpTitleLaunch[4]       = { 0x7D8802A6u, 0x4BED7329u, 0x9421FC90u, 0x7C7F1B78u };
+const ULONG kExpLaunchContent[4]     = { 0x7D8802A6u, 0x4800F3C1u, 0x9421FE70u, 0x816301FCu };
 
 // Verified addresses in xam.xex 2.0.17559.0 (base 0x815F0000) — powers Xbox Guide / HUD / system blades
 const ULONG kAddrXamSolidBrush     = 0x8177DF20u;
@@ -110,10 +133,19 @@ typedef LONG (*ExecEpixFn)(void* self, void* params, DWORD cmd_id, DWORD arg4, D
 typedef LONG (*XuiCreateSolidBrushFn)(DWORD dwColor, void** phBrush);
 typedef LONG (*XuiCreateGradBrushFn)(DWORD type, int nNumStops, const MetroGradientStop* pStops, void** phBrush);
 typedef LONG (*XuiSetColorFactorFn)(void* self, DWORD dwColorFactor);
-typedef LONG (*XuiPngLoaderFn)(void* pDevice, LPCWSTR szFileName, MetroImageInfo* pImageInfo, void** ppTex);
+typedef LONG  (*XuiPngLoaderFn)(void* pDevice, LPCWSTR szFileName, MetroImageInfo* pImageInfo, void** ppTex);
+typedef void  (*EnumDeviceContentFn)(void* mgr, void* devInfo, DWORD flags);
+typedef int   (*InsertSortedEntryFn)(void* sortedArr, const void* entry512);
+typedef BOOL  (*AddTitleInfoFn)(void* mgr, void* ti);
+typedef void* (*TitleGetDataFn)(void* ti);
+typedef LONG  (*TitleLaunchFn)(void* ti, DWORD dwUserIndex, DWORD arg3, DWORD arg4);
+typedef DWORD (*LaunchContentFn)(void* pContent512, const char* szXexName, void* pLaunchData, DWORD dwLaunchDataSize);
+typedef LPWSTR (*TitleGetImagePathVFn)(void* ti);
 
-static volatile LONG g_running        = 1;
-static bool          g_xam_hooked     = false;
+static volatile LONG       g_running              = 1;
+static bool                g_xam_hooked           = false;
+static InsertSortedEntryFn g_fn_InsertSortedEntry = NULL;
+static TitleGetDataFn      g_fn_TitleGetData      = NULL;
 
 // Executable .text trampoline slots (24 NOPs = 96 bytes each; plenty for 4 relocated instructions + jump).
 #define EMIT_NOP_4()  __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000)
@@ -131,6 +163,10 @@ __declspec(noinline) static void Trampoline_XamSolidBrush()     { EMIT_NOP_24();
 __declspec(noinline) static void Trampoline_XamGradBrush()      { EMIT_NOP_24(); }
 __declspec(noinline) static void Trampoline_XamColorFactor()    { EMIT_NOP_24(); }
 __declspec(noinline) static void Trampoline_XamPngLoader()      { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_EnumDeviceContent() { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_AddTitleInfo()      { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_TitleLaunch()       { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_LaunchContent()     { EMIT_NOP_24(); }
 #pragma optimize("", on)
 
 static void PluginLog(const char* fmt, ...) {
@@ -305,14 +341,6 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
                 } else if (metro360::TranslateManifestXml("metro360:\\store.xml", "metro360:\\store_loc.xml", false)) {
                     rest = L"store_loc.xml";
                 }
-            } else if (!is_ru && EqualsInsensitiveW(rest, L"mygames.xml")) {
-                if (GetFileAttributesA("metro360:\\mygames_en.xml") != static_cast<DWORD>(-1)) {
-                    rest = L"mygames_en.xml";
-                }
-            } else if (!is_ru && EqualsInsensitiveW(rest, L"myapps.xml")) {
-                if (GetFileAttributesA("metro360:\\myapps_en.xml") != static_cast<DWORD>(-1)) {
-                    rest = L"myapps_en.xml";
-                }
             } else if (!is_ru && StartsWithInsensitiveW(rest, L"previews/") && rlen > 13) {
                 char narrow_rest[200];
                 NarrowW(rest + 9, narrow_rest, sizeof(narrow_rest));
@@ -352,6 +380,18 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
             wcscpy(rewritten + plen, rest);
             LONG hr = orig(rewritten, out_ptr, arg3);
             PluginLog("rewrite '%s' -> file://metro360:/... (hr=0x%08lX)", narrow, hr);
+            return hr;
+        }
+    }
+
+    // Redirect stock gameslibrary:/applibrary: boxart URLs to downloaded metro360:\covers\*.jpg
+    {
+        wchar_t cov_uri[260];
+        if (metro360::ResolveCoverUriFromBoxartUrl(uri, cov_uri)) {
+            LONG hr = orig(cov_uri, out_ptr, arg3);
+            char narrow_cov[260];
+            NarrowW(cov_uri, narrow_cov, sizeof(narrow_cov));
+            PluginLog("[lib] boxart '%s' -> '%s' (hr=0x%08lX)", narrow, narrow_cov, hr);
             return hr;
         }
     }
@@ -600,6 +640,218 @@ static LONG Hook_XamPngLoader(void* pDevice, LPCWSTR szFileName, MetroImageInfo*
     return ForwardPngLoader(reinterpret_cast<XuiPngLoaderFn>(Trampoline_XamPngLoader), pDevice, szFileName, pImageInfo, ppTex);
 }
 
+static ULONG ResolveDashFn(ULONG live_addr, const ULONG expected[4]) {
+    if (metro360::VerifyWords(live_addr, expected, 4)) {
+        return live_addr;
+    }
+    const ULONG flash_addr = live_addr + 0xA00u;
+    if (metro360::VerifyWords(flash_addr, expected, 4)) {
+        return flash_addr;
+    }
+    return 0;
+}
+
+static bool LaunchCustomTarget(const char* raw_launch, const char* via) {
+    if (!raw_launch || raw_launch[0] == '\0') return false;
+    LinkMount("hdd1:", kHddRootDevice);
+    LinkMount("usb0:", kUsb0RootDevice);
+    if (_strnicmp(raw_launch, "@stfs:", 6) == 0) {
+        const char* raw_path = raw_launch + 6;
+        char nt_path[280];
+        if (_strnicmp(raw_path, "hdd1:\\", 6) == 0) {
+            _snprintf(nt_path, sizeof(nt_path) - 1, "%s\\%s", kHddRootDevice, raw_path + 6);
+        } else if (_strnicmp(raw_path, "hdd:\\", 5) == 0) {
+            _snprintf(nt_path, sizeof(nt_path) - 1, "%s\\%s", kHddRootDevice, raw_path + 5);
+        } else if (_strnicmp(raw_path, "usb0:\\", 6) == 0) {
+            _snprintf(nt_path, sizeof(nt_path) - 1, "%s\\%s", kUsb0RootDevice, raw_path + 6);
+        } else {
+            _snprintf(nt_path, sizeof(nt_path) - 1, "%s", raw_path);
+        }
+        nt_path[sizeof(nt_path) - 1] = '\0';
+        typedef DWORD (*XamLaunchFromFileFn)(const char* pkg_path, const char* xex_name, DWORD flags);
+        XamLaunchFromFileFn launch_fn = reinterpret_cast<XamLaunchFromFileFn>(ResolveXamProc(0x257));
+        if (!launch_fn) {
+            PluginLog("[lib] %s STFS failed: ResolveXamProc(0x257) NULL", via);
+            return false;
+        }
+        PluginLog("[lib] %s STFS -> '%s'", via, nt_path);
+        launch_fn(nt_path, "default.xex", 0);
+        return true;
+    }
+    PluginLog("[lib] %s -> '%s'", via, raw_launch);
+    XLaunchNewImage(raw_launch, 0);
+    return true;
+}
+
+static void Hook_EnumDeviceContent(void* mgr, void* devInfo, DWORD flags) {
+    EnumDeviceContentFn orig = reinterpret_cast<EnumDeviceContentFn>(Trampoline_EnumDeviceContent);
+    orig(mgr, devInfo, flags);
+
+    if (!devInfo || !g_fn_InsertSortedEntry) return;
+    if (!MmIsAddressValid(devInfo) || !MmIsAddressValid(static_cast<BYTE*>(devInfo) + 560)) return;
+
+    BYTE* dev = static_cast<BYTE*>(devInfo);
+    const DWORD dev_id   = *reinterpret_cast<const DWORD*>(dev + 256);
+    const DWORD dev_type = *reinterpret_cast<const DWORD*>(dev + 260);
+    if ((dev_type & 0x1Fu) != 1u || dev_id == 0) return;  // HDD only
+
+    metro360::LoadLibraryFromDisk(false);
+
+    BYTE* sorted_arr = dev + 504;
+    void* rwlock     = dev + 520;
+    bool already[metro360::kMaxLibraryItems];
+    ZeroMemory(already, sizeof(already));
+
+    int inj_games = 0;
+    int inj_apps  = 0;
+    int total_after = 0;
+
+    ExAcquireReadWriteLockExclusive(rwlock);
+
+    BYTE* base_ptr = *reinterpret_cast<BYTE**>(sorted_arr + 0);
+    int cur_cnt    = *reinterpret_cast<int*>(sorted_arr + 8);
+
+    EnterCriticalSection(&metro360::g_lib_cs);
+
+    if (base_ptr && MmIsAddressValid(base_ptr) && cur_cnt > 0 && cur_cnt <= 2048) {
+        for (int e = 0; e < cur_cnt; ++e) {
+            BYTE* entry = base_ptr + static_cast<size_t>(e) * 512u;
+            if (!MmIsAddressValid(entry) || !MmIsAddressValid(entry + 511)) break;
+            const char* fn = reinterpret_cast<const char*>(entry + 264);
+            const DWORD tid = *reinterpret_cast<const DWORD*>(entry + 320);
+
+            if (strncmp(fn, "M360_", 5) == 0) {
+                for (int i = 0; i < metro360::g_lib_count; ++i) {
+                    if (!metro360::g_lib_items[i].is_stfs &&
+                        _stricmp(metro360::g_lib_items[i].marker, fn) == 0) {
+                        already[i] = true;
+                        break;
+                    }
+                }
+            } else if (tid != 0) {
+                // Apply custom display name override for existing real STFS games too.
+                for (int i = 0; i < metro360::g_lib_count; ++i) {
+                    if (metro360::g_lib_items[i].is_stfs &&
+                        metro360::g_lib_items[i].orig_tid == tid &&
+                        metro360::g_lib_items[i].title_w[0] != 0) {
+                        metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(entry + 8), 64,
+                                                 metro360::g_lib_items[i].title_w);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < metro360::g_lib_count; ++i) {
+        const metro360::LibraryItem& it = metro360::g_lib_items[i];
+        if (it.is_stfs || already[i] || it.launch[0] == '\0') continue;
+
+        BYTE buf[512];
+        ZeroMemory(buf, sizeof(buf));
+        *reinterpret_cast<DWORD*>(buf + 0)   = dev_id;
+        *reinterpret_cast<DWORD*>(buf + 4)   = it.is_app ? metro360::kContentTypeApp : metro360::kContentTypeGod;
+        metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(buf + 8), 64, it.title_w);
+        metro360::LibStrCopy(reinterpret_cast<char*>(buf + 264), 42, it.marker);
+        *reinterpret_cast<DWORD*>(buf + 308) = it.is_app ? metro360::kAppCategoryApps : 0u;
+        *reinterpret_cast<DWORD*>(buf + 320) = it.effective_tid;
+        *reinterpret_cast<DWORD*>(buf + 508) = 0u;
+
+        // Avoid holding g_lib_cs while calling dash.xex array insertion? Safe because lock order is always ERWLOCK -> g_lib_cs.
+        int rc = g_fn_InsertSortedEntry(sorted_arr, buf);
+        if (rc != -1) {
+            if (it.is_app) inj_apps++;
+            else inj_games++;
+        }
+    }
+
+    LeaveCriticalSection(&metro360::g_lib_cs);
+    total_after = *reinterpret_cast<int*>(sorted_arr + 8);
+
+    ExReleaseReadWriteLock(rwlock);
+
+    PluginLog("[lib] injected %d games, %d apps into HDD GameLibrary (total entries=%d)",
+              inj_games, inj_apps, total_after);
+}
+
+static BOOL Hook_AddTitleInfo(void* mgr, void* ti) {
+    AddTitleInfoFn orig = reinterpret_cast<AddTitleInfoFn>(Trampoline_AddTitleInfo);
+    if (ti && MmIsAddressValid(ti) && MmIsAddressValid(static_cast<BYTE*>(ti) + 9308 + 127)) {
+        BYTE* t = static_cast<BYTE*>(ti);
+        const DWORD tid   = *reinterpret_cast<const DWORD*>(t + 8);
+        const DWORD ctype = *reinterpret_cast<const DWORD*>(t + 1072);
+        void* pContent    = g_fn_TitleGetData ? g_fn_TitleGetData(ti) : NULL;
+        const char* marker = (pContent && MmIsAddressValid(pContent) &&
+                              MmIsAddressValid(static_cast<BYTE*>(pContent) + 305))
+            ? reinterpret_cast<const char*>(static_cast<BYTE*>(pContent) + 264)
+            : NULL;
+
+        // Ensure injected apps always carry the Apps category bit so they appear in applibrary:_LibraryType=apps;.
+        if (ctype == metro360::kContentTypeApp && metro360::LibIsMarker(marker)) {
+            *reinterpret_cast<DWORD*>(t + 1076) = metro360::kAppCategoryApps;
+        }
+
+        // Apply custom display name override (both injected .xex and renamed GOD/XBLA).
+        WCHAR custom_name[64];
+        if (metro360::FindTitleOverride(tid, marker, custom_name)) {
+            metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 9308), 64, custom_name);
+        }
+
+        // Apply downloaded cover URI directly onto TitleInfo so stock gameslibrary:/applibrary: renders it offline!
+        WCHAR cov_uri[260];
+        if (metro360::ResolveCoverUriForTitle(tid, marker, cov_uri)) {
+            metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 536), 260, cov_uri);
+
+            void** vt = *reinterpret_cast<void***>(t);
+            if (vt && MmIsAddressValid(vt) && MmIsAddressValid(vt + 2) && vt[2] &&
+                MmIsAddressValid(vt[2])) {
+                TitleGetImagePathVFn get_img_buf = reinterpret_cast<TitleGetImagePathVFn>(vt[2]);
+                LPWSTR img_dst = get_img_buf(ti);
+                if (img_dst && MmIsAddressValid(img_dst) && MmIsAddressValid(img_dst + 259)) {
+                    metro360::LibWcsCopySafe(img_dst, 260, cov_uri);
+                    t[1069] = 1;  // bHasImagePath = TRUE (instant ready, skips 10s wait!)
+                }
+            }
+            PluginLog("[lib] cover applied for TID=0x%08lX marker='%s'",
+                      static_cast<unsigned long>(tid), marker ? marker : "");
+        }
+    }
+    return orig(mgr, ti);
+}
+
+static LONG Hook_TitleLaunch(void* ti, DWORD dwUserIndex, DWORD arg3, DWORD arg4) {
+    TitleLaunchFn orig = reinterpret_cast<TitleLaunchFn>(Trampoline_TitleLaunch);
+    if (ti && MmIsAddressValid(ti) && g_fn_TitleGetData) {
+        void* pContent = g_fn_TitleGetData(ti);
+        if (pContent && MmIsAddressValid(pContent) &&
+            MmIsAddressValid(static_cast<BYTE*>(pContent) + 323)) {
+            const char* fn = reinterpret_cast<const char*>(static_cast<BYTE*>(pContent) + 264);
+            const DWORD tid = *reinterpret_cast<const DWORD*>(static_cast<BYTE*>(pContent) + 320);
+            char launch[240];
+            if (metro360::FindCustomEntryByMarkerOrTid(fn, tid, launch)) {
+                LaunchCustomTarget(launch, "TitleLaunch");
+                return 0;
+            }
+        }
+    }
+    return orig(ti, dwUserIndex, arg3, arg4);
+}
+
+static DWORD Hook_LaunchContent(void* pContent, const char* szXex, void* pLaunchData, DWORD dwLaunchDataSize) {
+    LaunchContentFn orig = reinterpret_cast<LaunchContentFn>(Trampoline_LaunchContent);
+    if (pContent && MmIsAddressValid(pContent) &&
+        MmIsAddressValid(static_cast<BYTE*>(pContent) + 323)) {
+        const char* fn = reinterpret_cast<const char*>(static_cast<BYTE*>(pContent) + 264);
+        const DWORD tid = *reinterpret_cast<const DWORD*>(static_cast<BYTE*>(pContent) + 320);
+        char launch[240];
+        if (metro360::FindCustomEntryByMarkerOrTid(fn, tid, launch)) {
+            LaunchCustomTarget(launch, "LaunchContent");
+            return 0;
+        }
+    }
+    return orig(pContent, szXex, pLaunchData, dwLaunchDataSize);
+}
+
 static bool InstallXamHooks() {
     char hex[7];
     metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
@@ -695,20 +947,72 @@ static bool InstallDashHooks() {
         reinterpret_cast<void*>(Trampoline_DashPngLoader2), 24);
     PluginLog("dash hook PngLoader2 @ 0x%08lX: %s", kAddrDashPngLoader2, ok_dpl2 ? "OK" : "SIGNATURE_MISMATCH");
 
-    return ok_load || ok_exec || ok_nav || ok_launch || ok_dsb || ok_dgb || ok_dcf || ok_dpl1 || ok_dpl2;
+    // Stock gameslibrary: / applibrary: direct injection hooks & helpers
+    const ULONG addr_ins = ResolveDashFn(kAddrInsertSortedEntry, kExpInsertSortedEntry);
+    g_fn_InsertSortedEntry = addr_ins ? reinterpret_cast<InsertSortedEntryFn>(addr_ins) : NULL;
+    PluginLog("dash helper InsertSortedEntry @ 0x%08lX: %s", addr_ins, addr_ins ? "OK" : "SIGNATURE_MISMATCH");
+
+    const ULONG addr_tgd = ResolveDashFn(kAddrTitleGetData, kExpTitleGetData);
+    g_fn_TitleGetData = addr_tgd ? reinterpret_cast<TitleGetDataFn>(addr_tgd) : NULL;
+    PluginLog("dash helper TitleGetData @ 0x%08lX: %s", addr_tgd, addr_tgd ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_enum = false;
+    const ULONG addr_enum = ResolveDashFn(kAddrEnumDeviceContent, kExpEnumDeviceContent);
+    if (addr_enum) {
+        ok_enum = metro360::InstallDetour4(
+            addr_enum, kExpEnumDeviceContent,
+            reinterpret_cast<void*>(Hook_EnumDeviceContent),
+            reinterpret_cast<void*>(Trampoline_EnumDeviceContent), 24);
+    }
+    PluginLog("dash hook EnumDeviceContent @ 0x%08lX: %s", addr_enum, ok_enum ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_add = false;
+    const ULONG addr_add = ResolveDashFn(kAddrAddTitleInfo, kExpAddTitleInfo);
+    if (addr_add) {
+        ok_add = metro360::InstallDetour4(
+            addr_add, kExpAddTitleInfo,
+            reinterpret_cast<void*>(Hook_AddTitleInfo),
+            reinterpret_cast<void*>(Trampoline_AddTitleInfo), 24);
+    }
+    PluginLog("dash hook AddTitleInfo @ 0x%08lX: %s", addr_add, ok_add ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_tl = false;
+    const ULONG addr_tl = ResolveDashFn(kAddrTitleLaunch, kExpTitleLaunch);
+    if (addr_tl) {
+        ok_tl = metro360::InstallDetour4(
+            addr_tl, kExpTitleLaunch,
+            reinterpret_cast<void*>(Hook_TitleLaunch),
+            reinterpret_cast<void*>(Trampoline_TitleLaunch), 24);
+    }
+    PluginLog("dash hook TitleLaunch @ 0x%08lX: %s", addr_tl, ok_tl ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_lc = false;
+    const ULONG addr_lc = ResolveDashFn(kAddrLaunchContent, kExpLaunchContent);
+    if (addr_lc) {
+        ok_lc = metro360::InstallDetour4(
+            addr_lc, kExpLaunchContent,
+            reinterpret_cast<void*>(Hook_LaunchContent),
+            reinterpret_cast<void*>(Trampoline_LaunchContent), 24);
+    }
+    PluginLog("dash hook LaunchContent @ 0x%08lX: %s", addr_lc, ok_lc ? "OK" : "SIGNATURE_MISMATCH");
+
+    return ok_load || ok_exec || ok_nav || ok_launch || ok_dsb || ok_dgb || ok_dcf || ok_dpl1 || ok_dpl2 ||
+           ok_enum || ok_add || ok_tl || ok_lc;
 }
 
 static DWORD WINAPI MonitorThread(LPVOID) {
     LinkMount("metro360:", kPluginDeviceDir);
     LinkMount("hdd1:", kHddRootDevice);
     metro360::LoadAccentFromDisk();
+    metro360::InitLibraryInject();
+    int lib_cnt = metro360::LoadLibraryFromDisk(true);
     char hex[7];
     metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
-    PluginLog("metro360-redux plugin started (build=%u, lang=%lu, ru=%d, accent=#%s)",
+    PluginLog("metro360-redux plugin started (build=%u, lang=%lu, ru=%d, accent=#%s, lib=%d)",
               XboxKrnlVersion ? XboxKrnlVersion->Build : 0,
               static_cast<unsigned long>(metro360::GetConsoleLanguageCode()),
               metro360::IsConsoleRussian() ? 1 : 0,
-              hex);
+              hex, lib_cnt);
     metro360::StartLayoutSyncServer(&g_running, PluginLog, LinkMount);
 
     // Keep trampoline references live against aggressive linker stripping.
@@ -723,7 +1027,11 @@ static DWORD WINAPI MonitorThread(LPVOID) {
         reinterpret_cast<ULONG>(Trampoline_XamSolidBrush),
         reinterpret_cast<ULONG>(Trampoline_XamGradBrush),
         reinterpret_cast<ULONG>(Trampoline_XamColorFactor),
-        reinterpret_cast<ULONG>(Trampoline_XamPngLoader)
+        reinterpret_cast<ULONG>(Trampoline_XamPngLoader),
+        reinterpret_cast<ULONG>(Trampoline_EnumDeviceContent),
+        reinterpret_cast<ULONG>(Trampoline_AddTitleInfo),
+        reinterpret_cast<ULONG>(Trampoline_TitleLaunch),
+        reinterpret_cast<ULONG>(Trampoline_LaunchContent)
     };
     (void)keep_t;
 
@@ -738,6 +1046,8 @@ static DWORD WINAPI MonitorThread(LPVOID) {
             LinkMount("metro360:", kPluginDeviceDir);
             LinkMount("hdd1:", kHddRootDevice);
             metro360::LoadAccentFromDisk();
+            int cnt = metro360::LoadLibraryFromDisk(true);
+            PluginLog("[lib] loaded %d items from metro360:\\library.json", cnt);
             InstallDashHooks();
         }
         Sleep(10);

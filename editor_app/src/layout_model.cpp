@@ -151,10 +151,10 @@ const IconDef kIcons[kMaxIcons] = {
 
 const ActionPreset kActions[kMaxActions] = {
     {"disc",       "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", true, "slot://DiscInTray", "", "", "", "common://ico_64x_installedgame.png", "\xD0\x94\xD0\xB8\xD1\x81\xD0\xBA \xD0\xB2 \xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xBE\xD0\xB4\xD0\xB5", "Disc in Tray", "DiscInTray", false},
-    {"games",      "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", false, "", "EcNavToLocalEpixManifest", "epix://metro360_mygames.xml", "", "common://ico_64x_controller.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", "My Games", false},
+    {"games",      "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_controller.png", "\xD0\x9C\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B", "My Games", "My Games", false},
     {"stockgames", "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB1\xD0\xB8\xD0\xB1\xD0\xBB\xD0\xB8\xD0\xBE\xD1\x82\xD0\xB5\xD0\xBA\xD0\xB0 \xD0\xB8\xD0\xB3\xD1\x80", "Stock Games Library", false, "", "EcNavToURI", "gameslibrary:_RootTitle=%slot_description%;", "", "common://ico_64x_games.png", "\xD0\xA1\xD0\xB8\xD1\x81\xD1\x82\xD0\xB5\xD0\xBC\xD0\xBD\xD0\xB0\xD1\x8F \xD0\xB1\xD0\xB8\xD0\xB1\xD0\xBB\xD0\xB8\xD0\xBE\xD1\x82\xD0\xB5\xD0\xBA\xD0\xB0", "Stock Library", "StockGames", false},
     {"recent",     "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", false, "", "EcNavToURI", "contentlibrary:_SlotCount=10;SortOrder=2;_Launch=true;_Quickplay", "", "common://ico_64x_clock.png", "\xD0\x9D\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xB2\xD0\xBD\xD0\xB8\xD0\xB5", "Recent", "Recent", false},
-    {"apps",       "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", false, "", "EcNavToLocalEpixManifest", "epix://metro360_myapps.xml", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", "Apps", false},
+    {"apps",       "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", false, "", "EcNavToURI", "applibrary:_LibraryType=apps;", "", "common://ico_64x_Apps.png", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F", "Apps", "Apps", false},
     {"store",    "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD Metro360", "Metro360 Store", false, "", "EcNavToLocalEpixManifest", "epix://metro360_store.xml", "", "common://ico_64x_Marketplace.png", "\xD0\x9C\xD0\xB0\xD0\xB3\xD0\xB0\xD0\xB7\xD0\xB8\xD0\xBD", "Store", "Store", false},
     {"layouts",  "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4\xD0\xB0", "Dashboard Layout", false, "", "EcNavToLocalEpixManifest", "epix://metro360_layouts.xml", "", "common://ico_64x_changeTheme.png", "\xD0\x9C\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82 \xD0\xB4\xD0\xB0\xD1\x88\xD0\xB1\xD0\xBE\xD1\x80\xD0\xB4\xD0\xB0", "Dashboard Layout", "Layouts", false},
     {"editor",   "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0", "Layout Editor", false, "", "EcLaunchLocalTitle", "hdd1:\\Plugins\\metro360\\editor\\MetroLayoutEditor.xex", "", "common://ico_64x_addEditText.png", "\xD0\xA0\xD0\xB5\xD0\xB4\xD0\xB0\xD0\xBA\xD1\x82\xD0\xBE\xD1\x80 \xD0\xBC\xD0\xB0\xD0\xBA\xD0\xB5\xD1\x82\xD0\xB0", "Layout Editor", "LayoutEditor", false},
@@ -1456,88 +1456,6 @@ bool SaveLibraryJson(const LibraryEntry* items, int count) {
     bool ok = WriteFileAtomic("metro360:\\library.json", buf, static_cast<DWORD>(pos));
     free(buf);
     return ok;
-}
-
-static bool WriteOneHubManifest(const char* kind, const LibraryEntry* items, int count, bool is_ru, const char* out_path) {
-    const bool is_games = (_stricmp(kind, "game") == 0);
-    DashManifest m;
-    ZeroMemory(&m, sizeof(m));
-    CopyStr(m.id, sizeof(m.id), is_games ? "metro360mygames" : "metro360myapps");
-    CopyStr(m.default_channel_id, sizeof(m.default_channel_id), "PAGE1");
-
-    int idxs[kMaxLibraryItems];
-    int icnt = 0;
-    for (int i = 0; i < count && icnt < kMaxLibraryItems; ++i) {
-        if (_stricmp(items[i].kind, kind) == 0) idxs[icnt++] = i;
-    }
-
-    int cur = 0;
-    int page = 1;
-    do {
-        if (m.channel_count >= kMaxChannels) break;
-        DashChannel& ch = m.channels[m.channel_count++];
-        ZeroMemory(&ch, sizeof(ch));
-        _snprintf(ch.id, sizeof(ch.id) - 1, "PAGE%d", page);
-        ch.id[sizeof(ch.id) - 1] = '\0';
-        if (is_games) {
-            if (page == 1) CopyStr(ch.description, sizeof(ch.description), is_ru ? "\xD0\xBC\xD0\xBE\xD0\xB8 \xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B" : "my games");
-            else _snprintf(ch.description, sizeof(ch.description) - 1, is_ru ? "\xD0\xB8\xD0\xB3\xD1\x80\xD1\x8B %d" : "games %d", page);
-            CopyStr(ch.vui_context, sizeof(ch.vui_context), "game");
-        } else {
-            if (page == 1) CopyStr(ch.description, sizeof(ch.description), is_ru ? "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F" : "apps");
-            else _snprintf(ch.description, sizeof(ch.description) - 1, is_ru ? "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F %d" : "apps %d", page);
-        }
-        CopyStr(ch.template_uri, sizeof(ch.template_uri), "epix://template6hd.xur");
-
-        if (page == 1) {
-            DashSlot& bk = ch.slots[ch.slot_count++];
-            CopyStr(bk.name, sizeof(bk.name), "Back");
-            CopyStr(bk.description, sizeof(bk.description), is_ru ? "\xD0\x9D\xD0\xB0\xD0\xB7\xD0\xB0\xD0\xB4" : "Back");
-            CopyStr(bk.icon, sizeof(bk.icon), "common://ico_64x_Back.png");
-            CopyStr(bk.cmd, sizeof(bk.cmd), "EcNavBack");
-            bk.enabled = true;
-
-            DashSlot& u2 = ch.slots[ch.slot_count++];
-            CopyStr(u2.name, sizeof(u2.name), is_games ? "ManageGames" : "ManageApps");
-            CopyStr(u2.description, sizeof(u2.description), is_ru ? "+ \xD0\x94\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xB8\xD1\x82\xD1\x8C / \xD0\x9E\xD0\xB1\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xBA\xD0\xB8" : "+ Manage / Covers");
-            CopyStr(u2.icon, sizeof(u2.icon), "common://ico_64x_addEditText.png");
-            CopyStr(u2.cmd, sizeof(u2.cmd), "EcLaunchLocalTitle");
-            CopyStr(u2.param, sizeof(u2.param), is_games ? "@edit:games" : "@edit:apps");
-            u2.enabled = true;
-        }
-
-        while (ch.slot_count < 8 && cur < icnt) {
-            const LibraryEntry& it = items[idxs[cur++]];
-            DashSlot& sl = ch.slots[ch.slot_count++];
-            CopyStr(sl.name, sizeof(sl.name), it.id[0] ? it.id : "Item");
-            CopyStr(sl.description, sizeof(sl.description), it.title[0] ? it.title : it.id);
-            if (it.cover[0]) {
-                _snprintf(sl.shallow_img, sizeof(sl.shallow_img) - 1, "epix://metro360_covers/%s", it.cover);
-                sl.shallow_img[sizeof(sl.shallow_img) - 1] = '\0';
-            } else {
-                CopyStr(sl.icon, sizeof(sl.icon), it.icon[0] ? it.icon : (is_games ? "common://ico_64x_controller.png" : "common://ico_64x_Apps.png"));
-            }
-            CopyStr(sl.cmd, sizeof(sl.cmd), "EcLaunchLocalTitle");
-            CopyStr(sl.param, sizeof(sl.param), it.launch);
-            sl.enabled = (it.launch[0] != '\0');
-        }
-        page++;
-    } while (cur < icnt);
-
-    char* xml = static_cast<char*>(malloc(131072));
-    if (!xml) return false;
-    DWORD len = 0;
-    bool ok = BuildDashHomeXml(&m, xml, 131072, &len) && WriteFileAtomic(out_path, xml, len);
-    free(xml);
-    return ok;
-}
-
-bool RebuildLibraryManifests(const LibraryEntry* items, int count) {
-    bool ok1 = WriteOneHubManifest("game", items, count, true,  "metro360:\\mygames.xml");
-    bool ok2 = WriteOneHubManifest("game", items, count, false, "metro360:\\mygames_en.xml");
-    bool ok3 = WriteOneHubManifest("app",  items, count, true,  "metro360:\\myapps.xml");
-    bool ok4 = WriteOneHubManifest("app",  items, count, false, "metro360:\\myapps_en.xml");
-    return ok1 && ok2 && ok3 && ok4;
 }
 
 int ScanConsoleMedia(LibraryEntry* out_items, int count, int max_count) {
