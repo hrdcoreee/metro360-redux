@@ -20,7 +20,9 @@ enum {
     kMaxLibraryJsonBytes   = 262144,
     kContentTypeGod        = 0x00007000u,
     kContentTypeXbla       = 0x000D0000u,
-    kContentTypeApp        = 0x00090000u,
+    // In dash.xex (sub_928AB198), 0x00090000/0x000C0000 is Video (PackageType & 4);
+    // real Apps (PackageType & 2) are 0x00007000 with dwCategory != 0!
+    kContentTypeApp        = 0x00007000u,
     kAppCategoryApps       = 0x00000008u,
 };
 
@@ -601,6 +603,22 @@ inline bool ResolveCoverUriFromBoxartUrl(LPCWSTR uri, WCHAR out_uri[260]) {
         }
     }
     return false;
+}
+
+inline bool FindIsAppByMarker(const char* szFileName) {
+    if (!LibIsMarker(szFileName)) return false;
+    if (g_lib_cs_state != 2) InitLibraryInject();
+
+    bool is_app = false;
+    EnterCriticalSection(&g_lib_cs);
+    for (int i = 0; i < g_lib_count; ++i) {
+        if (!g_lib_items[i].is_stfs && _stricmp(g_lib_items[i].marker, szFileName) == 0) {
+            is_app = g_lib_items[i].is_app;
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_lib_cs);
+    return is_app;
 }
 
 inline bool FindCustomEntryByMarkerOrTid(const char* szFileName, DWORD tid, char out_launch[240]) {

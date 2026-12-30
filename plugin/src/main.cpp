@@ -397,7 +397,9 @@ static LONG Hook_XuiLoadFull(LPCWSTR uri, void* out_ptr, DWORD arg3) {
     }
 
     LONG hr = orig(uri, out_ptr, arg3);
-    if (ContainsInsensitiveA(narrow, ".xml") || ContainsInsensitiveA(narrow, "epix://")) {
+    if (ContainsInsensitiveA(narrow, ".xml") ||
+        ContainsInsensitiveA(narrow, "epix://") ||
+        ContainsInsensitiveA(narrow, "metro360:/covers/")) {
         PluginLog("XuiLoadFull('%s') -> 0x%08lX", narrow, hr);
     }
     return hr;
@@ -787,8 +789,11 @@ static BOOL Hook_AddTitleInfo(void* mgr, void* ti) {
             : NULL;
 
         // Ensure injected apps always carry the Apps category bit so they appear in applibrary:_LibraryType=apps;.
-        if (ctype == metro360::kContentTypeApp && metro360::LibIsMarker(marker)) {
-            *reinterpret_cast<DWORD*>(t + 1076) = metro360::kAppCategoryApps;
+        const bool is_marker = metro360::LibIsMarker(marker);
+        DWORD cat = *reinterpret_cast<const DWORD*>(t + 1076);
+        if (metro360::FindIsAppByMarker(marker)) {
+            cat = metro360::kAppCategoryApps;
+            *reinterpret_cast<DWORD*>(t + 1076) = cat;
         }
 
         // Apply custom display name override (both injected .xex and renamed GOD/XBLA).
@@ -799,7 +804,8 @@ static BOOL Hook_AddTitleInfo(void* mgr, void* ti) {
 
         // Apply downloaded cover URI directly onto TitleInfo so stock gameslibrary:/applibrary: renders it offline!
         WCHAR cov_uri[260];
-        if (metro360::ResolveCoverUriForTitle(tid, marker, cov_uri)) {
+        const bool has_cover = metro360::ResolveCoverUriForTitle(tid, marker, cov_uri);
+        if (has_cover) {
             metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 536), 260, cov_uri);
 
             void** vt = *reinterpret_cast<void***>(t);
@@ -814,6 +820,14 @@ static BOOL Hook_AddTitleInfo(void* mgr, void* ti) {
             }
             PluginLog("[lib] cover applied for TID=0x%08lX marker='%s'",
                       static_cast<unsigned long>(tid), marker ? marker : "");
+        }
+        if (is_marker) {
+            PluginLog("[lib] AddTitleInfo TID=0x%08lX ctype=0x%lX cat=0x%lX marker='%s' cover=%d",
+                      static_cast<unsigned long>(tid),
+                      static_cast<unsigned long>(ctype),
+                      static_cast<unsigned long>(cat),
+                      marker ? marker : "",
+                      has_cover ? 1 : 0);
         }
     }
     return orig(mgr, ti);
