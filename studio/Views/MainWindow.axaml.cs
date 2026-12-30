@@ -243,7 +243,7 @@ public partial class MainWindow : Window
     private DashChannel? CurrentChannel()
     {
         if (_model.Channels.Count == 0) return null;
-        _activeChannelIdx = Math.Clamp(_activeChannelIdx, 0, _model.Channels.Count - 1);
+        _activeChannelIdx = _model.Channels.Count == 0 ? 0 : Math.Clamp(_activeChannelIdx, 0, _model.Channels.Count - 1);
         return _model.Channels[_activeChannelIdx];
     }
 
@@ -1629,7 +1629,7 @@ public partial class MainWindow : Window
         var list = CurrentLibList();
         if (_selectedLibIdx < 0 || _selectedLibIdx >= list.Count) return;
         list.RemoveAt(_selectedLibIdx);
-        _selectedLibIdx = Math.Clamp(_selectedLibIdx, 0, list.Count - 1);
+        _selectedLibIdx = list.Count == 0 ? -1 : Math.Clamp(_selectedLibIdx, 0, list.Count - 1);
         _store.SaveLibrary(_library);
         UpdateWorkspaceVisibility();
     }
