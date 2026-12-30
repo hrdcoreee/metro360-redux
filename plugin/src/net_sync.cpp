@@ -490,6 +490,7 @@ static void HandleClient(SOCKET client) {
             SyncLog("RELOAD requested -> reloading dash.xex");
             need_reload = true;
         } else if (_stricmp(line, "GET_ACCENT") == 0) {
+            metro360::LoadAccentFromDisk();
             char hex[7];
             metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
             char resp[32];
@@ -727,6 +728,7 @@ static DWORD WINAPI SyncServerThread(LPVOID) {
                     char active[72];
                     ReadActiveLayout(active, sizeof(active));
                     char hex[7];
+                    metro360::LoadAccentFromDisk();
                     metro360::FormatHexRgb(metro360::GetAccentRgb(), hex);
                     char reply[200];
                     _snprintf(reply, sizeof(reply) - 1,

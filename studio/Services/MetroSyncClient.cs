@@ -80,7 +80,8 @@ public sealed class MetroSyncClient
                 port,
                 kv.GetValueOrDefault("ver", "1"),
                 kv.GetValueOrDefault("build", "17559"),
-                kv.GetValueOrDefault("active", ""));
+                kv.GetValueOrDefault("active", ""),
+                kv.GetValueOrDefault("accent", ""));
         }
 
         return results.Values.ToList();

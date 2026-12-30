@@ -76,7 +76,8 @@ public sealed record DiscoveredConsole(
     int Port,
     string Version,
     string Build,
-    string ActiveLayout);
+    string ActiveLayout,
+    string Accent = "");
 
 public sealed class LibraryItem
 {

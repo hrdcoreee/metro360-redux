@@ -48,6 +48,20 @@ public partial class MainWindow : Window
         PopulateActionCombo();
         ApplyAccentChrome();
         LoadInitialState();
+        Opened += async (_, _) => await TryAutoPullAccentAsync();
+    }
+
+    private async Task TryAutoPullAccentAsync()
+    {
+        try
+        {
+            var host = XboxHost;
+            if (string.IsNullOrWhiteSpace(host)) return;
+            var remoteAccent = await _sync.GetAccentAsync(host);
+            SetAccentHex(remoteAccent);
+            SetXboxStatus(true, $"{host} • #{remoteAccent}");
+        }
+        catch { }
     }
 
     private void ApplyLocalization()
@@ -116,6 +130,7 @@ public partial class MainWindow : Window
         RenderTemplatesPanel();
         RenderXboxScreen();
         RefreshCardPreview();
+        if (_workspaceMode != "layout") RenderLibraryView();
     }
 
     private void RenderAccentSwatches()
@@ -1050,8 +1065,23 @@ public partial class MainWindow : Window
             }
             var c = found[0];
             HostBox.Text = c.Host;
+            if (Catalog.TryParseHex(c.Accent, out var discHex))
+            {
+                SetAccentHex(discHex);
+            }
+            else
+            {
+                try
+                {
+                    var remoteAccent = await _sync.GetAccentAsync(c.Host);
+                    SetAccentHex(remoteAccent);
+                }
+                catch { }
+            }
             SetXboxStatus(true, $"{c.Host} • v{c.Version}");
-            FooterStatus.Text = $"Найдено консолей: {found.Count}. Выбрана {c.Host}:{c.Port} (build {c.Build}, активный макет: {c.ActiveLayout})";
+            FooterStatus.Text = Loc.T(
+                $"Найдено консолей: {found.Count}. Выбрана {c.Host}:{c.Port} (build {c.Build}, активный макет: {c.ActiveLayout}, акцент #{_accentHex})",
+                $"Found consoles: {found.Count}. Selected {c.Host}:{c.Port} (build {c.Build}, active layout: {c.ActiveLayout}, accent #{_accentHex})");
         }
         catch (Exception ex)
         {
@@ -1094,17 +1124,22 @@ public partial class MainWindow : Window
             _model = LayoutXmlCodec.ParseDashHomeXml(xml);
             _activeChannelIdx = 0;
             _selectedSlotIdx = 0;
+            string accentInfo;
             try
             {
                 var remoteAccent = await _sync.GetAccentAsync(XboxHost);
                 SetAccentHex(remoteAccent);
+                accentInfo = $", accent #{_accentHex}";
             }
-            catch { }
+            catch (Exception aex)
+            {
+                accentInfo = Loc.T($" (цвет не считан: {aex.Message})", $" (accent read failed: {aex.Message})");
+            }
             RenderAll();
             RefreshCardPreview();
             FooterStatus.Text = Loc.T(
-                $"Считан текущий dashhome.xml с {XboxHost} ({xml.Length} Б)",
-                $"Pulled dashhome.xml from {XboxHost} ({xml.Length} B)");
+                $"Считан текущий dashhome.xml с {XboxHost} ({xml.Length} Б){accentInfo}",
+                $"Pulled dashhome.xml from {XboxHost} ({xml.Length} B){accentInfo}");
         }
         catch (Exception ex)
         {
@@ -1355,6 +1390,12 @@ public partial class MainWindow : Window
         try
         {
             FooterStatus.Text = Loc.T("Сканирование игр и приложений на Xbox 360...", "Scanning games and apps on Xbox 360...");
+            try
+            {
+                var remoteAccent = await _sync.GetAccentAsync(XboxHost);
+                SetAccentHex(remoteAccent);
+            }
+            catch { }
             var scanned = await _sync.ScanMediaAsync(XboxHost);
             int added = 0;
             foreach (var sm in scanned)
