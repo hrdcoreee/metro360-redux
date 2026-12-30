@@ -113,6 +113,8 @@ bool GfxContext::Init() {
         EditorLog("XuiCreateSolidBrush failed: 0x%08lX", static_cast<unsigned long>(hr));
         return false;
     }
+    cover_brush = NULL;
+    cover_cache_uri[0] = '\0';
 
     // Register SIL OFL OpenSans (full Cyrillic support!)
     TypefaceDescriptor desc;
@@ -288,4 +290,40 @@ void GfxContext::ButtonPill(float x, float y, const char* btn, const char* label
         TextUtf8(x, y + 3.0f, bw, 23.0f, btn, FONT_13, ARGB(255, 255, 255, 255), ALIGN_CENTER, false);
         TextUtf8(x + bw + 7.0f, y, 165.0f, 30.0f, label, FONT_15, text_color, ALIGN_LEFT, true);
     }
+}
+
+void GfxContext::InvalidateCoverCache() {
+    if (cover_brush) {
+        XuiDestroyBrush(cover_brush);
+        cover_brush = NULL;
+    }
+    cover_cache_uri[0] = '\0';
+}
+
+bool GfxContext::DrawCoverImage(const char* file_uri, float x, float y, float w, float h) {
+    if (!file_uri || !file_uri[0] || w <= 0.0f || h <= 0.0f) return false;
+    if (strcmp(cover_cache_uri, file_uri) != 0) {
+        InvalidateCoverCache();
+        WCHAR wuri[160];
+        ZeroMemory(wuri, sizeof(wuri));
+        size_t i = 0;
+        for (; i + 1 < 160 && file_uri[i] != '\0'; ++i) {
+            wuri[i] = static_cast<WCHAR>(static_cast<unsigned char>(file_uri[i]));
+        }
+        wuri[i] = 0;
+        HXUIBRUSH br = NULL;
+        HRESULT hr = XuiCreateTextureBrush(wuri, &br);
+        if (SUCCEEDED(hr) && br) {
+            cover_brush = br;
+        }
+        _snprintf(cover_cache_uri, sizeof(cover_cache_uri) - 1, "%s", file_uri);
+        cover_cache_uri[sizeof(cover_cache_uri) - 1] = '\0';
+    }
+    if (!cover_brush) return false;
+    SetIdentityXForm(dc, 0.0f, 0.0f);
+    XuiSelectBrush(dc, cover_brush);
+    XuiSetColorFactor(dc, 0xFFFFFFFF);
+    XUIRect r(x, y, x + w, y + h);
+    XuiFillRect(dc, &r);
+    return true;
 }

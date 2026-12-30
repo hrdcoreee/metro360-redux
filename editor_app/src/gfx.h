@@ -41,6 +41,8 @@ struct GfxContext {
     D3DPRESENT_PARAMETERS d3dpp;
     HXUIDC                dc;
     HXUIBRUSH             white_brush;
+    HXUIBRUSH             cover_brush;
+    char                  cover_cache_uri[160];
     HXUIFONT              fonts[FONT_COUNT];
     HXUIFONT              icon_fonts[ICON_COUNT];
     bool                  icons_ready;
@@ -58,6 +60,8 @@ struct GfxContext {
     void DrawIconCode(WCHAR codepoint, float cx, float cy, float size, DWORD color, bool shadow);
     void Glyph(const char* name, float cx, float cy, float size, DWORD fg, DWORD bg_cutout);
     void ButtonPill(float x, float y, const char* btn, const char* label, DWORD pill_color, DWORD text_color);
+    bool DrawCoverImage(const char* file_uri, float x, float y, float w, float h);
+    void InvalidateCoverCache();
 };
 
 inline DWORD ARGB(unsigned a, unsigned r, unsigned g, unsigned b) {
