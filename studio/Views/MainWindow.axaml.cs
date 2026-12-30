@@ -939,11 +939,25 @@ public partial class MainWindow : Window
         RefreshCardPreview();
     }
 
+    private static string MakeUniqueSlotName(DashChannel ch, string rawBase, DashSlot? exclude = null)
+    {
+        var baseName = string.IsNullOrWhiteSpace(rawBase) ? "Tile" : rawBase.Trim();
+        var candidate = baseName;
+        int n = 2;
+        while (ch.Slots.Any(x => !ReferenceEquals(x, exclude) &&
+                                 string.Equals(x.Name?.Trim(), candidate, StringComparison.OrdinalIgnoreCase)))
+        {
+            candidate = $"{baseName}_{n++}";
+        }
+        return candidate;
+    }
+
     private void OnActionPresetSelected(object? sender, SelectionChangedEventArgs e)
     {
         if (_suppressEvents || ActionCombo.SelectedIndex < 0) return;
+        var ch = CurrentChannel();
         var sl = CurrentSlot();
-        if (sl == null) return;
+        if (ch == null || sl == null) return;
         var a = Catalog.Actions[ActionCombo.SelectedIndex];
         sl.DefinitionPath = a.IsDefinition ? a.DefinitionPath : "";
         sl.Cmd = a.IsDefinition ? "" : a.Cmd;
@@ -951,7 +965,7 @@ public partial class MainWindow : Window
         sl.Param2 = a.IsDefinition ? "" : a.Param2;
         sl.Icon = a.Icon;
         sl.Description = a.DefaultDesc;
-        sl.Name = a.DefaultName;
+        sl.Name = MakeUniqueSlotName(ch, a.DefaultName, sl);
         sl.ShallowImg = "";
         sl.ControllerRequired = a.ControllerRequired;
         sl.Enabled = true;
@@ -1696,7 +1710,7 @@ public partial class MainWindow : Window
         }
         ch.Slots.Add(new DashSlot
         {
-            Name = string.IsNullOrWhiteSpace(it.Id) ? LayoutXmlCodec.SanitizePresetId(it.Title) : it.Id,
+            Name = MakeUniqueSlotName(ch, string.IsNullOrWhiteSpace(it.Id) ? LayoutXmlCodec.SanitizePresetId(it.Title) : it.Id),
             Description = it.Title,
             Icon = it.IconPath,
             ShallowImg = string.IsNullOrWhiteSpace(it.CoverFile) ? "" : $"epix://metro360_covers/{it.CoverFile}",

@@ -149,6 +149,7 @@ public static class LayoutXmlCodec
                 new XAttribute("layouttemplate", tpl.Uri),
                 new XElement("description", string.IsNullOrWhiteSpace(ch.Description) ? ch.Id : ch.Description.Trim()));
 
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var slot in ch.Slots.Take(tpl.Slots.Count))
             {
                 if (slot.IsDefinitionSlot)
@@ -163,8 +164,12 @@ public static class LayoutXmlCodec
                 if (slot.ControllerRequired)
                     slEl.Add(new XAttribute("showcontrollerrequired", "Yes"));
 
-                var name = string.IsNullOrWhiteSpace(slot.Name) ? "Tile" : slot.Name.Trim();
-                var desc = string.IsNullOrWhiteSpace(slot.Description) ? name : slot.Description.Trim();
+                var baseName = string.IsNullOrWhiteSpace(slot.Name) ? "Tile" : slot.Name.Trim();
+                var name = baseName;
+                int dup = 2;
+                while (!usedNames.Add(name))
+                    name = $"{baseName}_{dup++}";
+                var desc = string.IsNullOrWhiteSpace(slot.Description) ? baseName : slot.Description.Trim();
                 slEl.Add(new XElement("name", name));
                 slEl.Add(new XElement("description", desc));
 

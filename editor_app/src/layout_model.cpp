@@ -719,6 +719,8 @@ bool BuildDashHomeXml(const DashManifest* m, char* buf, size_t cap, DWORD* out_l
         if (!AppendStr(buf, cap, &pos, "</description>\n")) return false;
 
         int max_s = (ch->slot_count < tpl->slot_count) ? ch->slot_count : tpl->slot_count;
+        char used_names[kMaxSlots][72];
+        int used_cnt = 0;
         for (int si = 0; si < max_s; ++si) {
             const DashSlot* sl = &ch->slots[si];
             if (!AppendStr(buf, cap, &pos, "            <slotgroup>\n")) return false;
@@ -727,11 +729,31 @@ bool BuildDashHomeXml(const DashManifest* m, char* buf, size_t cap, DWORD* out_l
                 if (!AppendXmlEscaped(buf, cap, &pos, sl->definition_path)) return false;
                 if (!AppendStr(buf, cap, &pos, "</definitionpath></slot>\n")) return false;
             } else {
+                const char* base_name = sl->name[0] ? sl->name : "Tile";
+                char uniq_name[72];
+                CopyStr(uniq_name, sizeof(uniq_name), base_name);
+                int dup = 2;
+                for (;;) {
+                    bool found_dup = false;
+                    for (int ui = 0; ui < used_cnt; ++ui) {
+                        if (_stricmp(used_names[ui], uniq_name) == 0) {
+                            found_dup = true;
+                            break;
+                        }
+                    }
+                    if (!found_dup) break;
+                    _snprintf(uniq_name, sizeof(uniq_name) - 1, "%s_%d", base_name, dup++);
+                    uniq_name[sizeof(uniq_name) - 1] = '\0';
+                }
+                if (used_cnt < kMaxSlots) {
+                    CopyStr(used_names[used_cnt++], sizeof(used_names[0]), uniq_name);
+                }
+
                 if (!AppendStr(buf, cap, &pos, sl->controller_required ? "                <slot showcontrollerrequired=\"Yes\">\n" : "                <slot>\n")) return false;
                 if (!AppendStr(buf, cap, &pos, "                    <name>")) return false;
-                if (!AppendXmlEscaped(buf, cap, &pos, sl->name[0] ? sl->name : "Tile")) return false;
+                if (!AppendXmlEscaped(buf, cap, &pos, uniq_name)) return false;
                 if (!AppendStr(buf, cap, &pos, "</name>\n                    <description>")) return false;
-                if (!AppendXmlEscaped(buf, cap, &pos, sl->description[0] ? sl->description : sl->name)) return false;
+                if (!AppendXmlEscaped(buf, cap, &pos, sl->description[0] ? sl->description : base_name)) return false;
                 if (!AppendStr(buf, cap, &pos, "</description>\n")) return false;
                 if (!sl->enabled) {
                     if (!AppendStr(buf, cap, &pos, "                    <metadata><property><name>enabled</name><value>no</value></property></metadata>\n")) return false;
