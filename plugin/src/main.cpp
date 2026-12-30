@@ -59,6 +59,8 @@ const ULONG kAddrAddTitleInfo      = 0x922BDBA0u;
 const ULONG kAddrTitleGetData      = 0x922C0D28u;
 const ULONG kAddrTitleLaunch       = 0x922C0EF0u;
 const ULONG kAddrLaunchContent     = 0x92188E60u;
+const ULONG kAddrStartMetaTask     = 0x922C5448u;  // +0xA00 -> 0x922C5E48 (verified live)
+const ULONG kAddrFinishMetaTask    = 0x922C6978u;  // +0xA00 -> 0x922C7378 (verified live)
 
 const ULONG kExpEnumDeviceContent[4] = { 0x7D8802A6u, 0x4BF342D5u, 0x9421FF60u, 0x7C7D1B78u };
 const ULONG kExpInsertSortedEntry[4] = { 0x7D8802A6u, 0x4BF37C55u, 0x9421FF70u, 0x81630004u };
@@ -66,6 +68,8 @@ const ULONG kExpAddTitleInfo[4]      = { 0x7D8802A6u, 0x9181FFF8u, 0xFBC1FFE8u, 
 const ULONG kExpTitleGetData[4]      = { 0x80C30454u, 0x38600000u, 0x2B060000u, 0x4D9A0020u };
 const ULONG kExpTitleLaunch[4]       = { 0x7D8802A6u, 0x4BED7329u, 0x9421FC90u, 0x7C7F1B78u };
 const ULONG kExpLaunchContent[4]     = { 0x7D8802A6u, 0x4800F3C1u, 0x9421FE70u, 0x816301FCu };
+const ULONG kExpStartMetaTask[4]     = { 0x7D8802A6u, 0x9181FFF8u, 0xFBC1FFE8u, 0xFBE1FFF0u };
+const ULONG kExpFinishMetaTask[4]    = { 0x7D8802A6u, 0x4BED1899u, 0x9421FF60u, 0x81630244u };
 
 // Verified addresses in xam.xex 2.0.17559.0 (base 0x815F0000) — powers Xbox Guide / HUD / system blades
 const ULONG kAddrXamSolidBrush     = 0x8177DF20u;
@@ -140,6 +144,7 @@ typedef BOOL  (*AddTitleInfoFn)(void* mgr, void* ti);
 typedef void* (*TitleGetDataFn)(void* ti);
 typedef LONG  (*TitleLaunchFn)(void* ti, DWORD dwUserIndex, DWORD arg3, DWORD arg4);
 typedef DWORD (*LaunchContentFn)(void* pContent512, const char* szXexName, void* pLaunchData, DWORD dwLaunchDataSize);
+typedef LONG  (*MetaTaskFn)(void* task, BYTE* pDone);
 typedef LPWSTR (*TitleGetImagePathVFn)(void* ti);
 
 static volatile LONG       g_running              = 1;
@@ -167,6 +172,8 @@ __declspec(noinline) static void Trampoline_EnumDeviceContent() { EMIT_NOP_24();
 __declspec(noinline) static void Trampoline_AddTitleInfo()      { EMIT_NOP_24(); }
 __declspec(noinline) static void Trampoline_TitleLaunch()       { EMIT_NOP_24(); }
 __declspec(noinline) static void Trampoline_LaunchContent()     { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_StartMetaTask()     { EMIT_NOP_24(); }
+__declspec(noinline) static void Trampoline_FinishMetaTask()    { EMIT_NOP_24(); }
 #pragma optimize("", on)
 
 static void PluginLog(const char* fmt, ...) {
@@ -776,6 +783,52 @@ static void Hook_EnumDeviceContent(void* mgr, void* devInfo, DWORD flags) {
               inj_games, inj_apps, total_after);
 }
 
+static bool ApplyTitleCustomizations(void* ti, const char* marker, bool allow_fallback_icon) {
+    if (!ti || !MmIsAddressValid(ti) || !MmIsAddressValid(static_cast<BYTE*>(ti) + 9308 + 127)) {
+        return false;
+    }
+    BYTE* t = static_cast<BYTE*>(ti);
+    const DWORD tid = *reinterpret_cast<const DWORD*>(t + 8);
+    const bool is_marker = metro360::LibIsMarker(marker);
+    const bool is_app = is_marker && metro360::FindIsAppByMarker(marker);
+
+    // Ensure injected apps always carry the Apps category bit so they appear in applibrary:_LibraryType=apps;.
+    if (is_app) {
+        *reinterpret_cast<DWORD*>(t + 1076) = metro360::kAppCategoryApps;
+    }
+
+    // Apply custom display name override (both injected .xex and renamed GOD/XBLA).
+    WCHAR custom_name[64];
+    if (metro360::FindTitleOverride(tid, marker, custom_name)) {
+        metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 9308), 64, custom_name);
+    }
+
+    // Apply downloaded cover URI (or fallback native icon for injected .xex items without a cover).
+    WCHAR cov_uri[260];
+    bool has_cover = metro360::ResolveCoverUriForTitle(tid, marker, cov_uri);
+    const bool set_image = has_cover || (allow_fallback_icon && is_marker);
+    if (set_image) {
+        if (!has_cover) {
+            metro360::LibWcsCopySafe(
+                cov_uri, 260,
+                is_app ? L"common://ico_64x_Apps.png" : L"common://ico_64x_controller.png");
+        }
+        metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 536), 260, cov_uri);
+
+        void** vt = *reinterpret_cast<void***>(t);
+        if (vt && MmIsAddressValid(vt) && MmIsAddressValid(vt + 2) && vt[2] &&
+            MmIsAddressValid(vt[2])) {
+            TitleGetImagePathVFn get_img_buf = reinterpret_cast<TitleGetImagePathVFn>(vt[2]);
+            LPWSTR img_dst = get_img_buf(ti);
+            if (img_dst && MmIsAddressValid(img_dst) && MmIsAddressValid(img_dst + 259)) {
+                metro360::LibWcsCopySafe(img_dst, 260, cov_uri);
+                t[1069] = 1;  // bHasImagePath = TRUE (instant ready, skips 10s wait!)
+            }
+        }
+    }
+    return has_cover;
+}
+
 static BOOL Hook_AddTitleInfo(void* mgr, void* ti) {
     AddTitleInfoFn orig = reinterpret_cast<AddTitleInfoFn>(Trampoline_AddTitleInfo);
     if (ti && MmIsAddressValid(ti) && MmIsAddressValid(static_cast<BYTE*>(ti) + 9308 + 127)) {
@@ -788,36 +841,10 @@ static BOOL Hook_AddTitleInfo(void* mgr, void* ti) {
             ? reinterpret_cast<const char*>(static_cast<BYTE*>(pContent) + 264)
             : NULL;
 
-        // Ensure injected apps always carry the Apps category bit so they appear in applibrary:_LibraryType=apps;.
         const bool is_marker = metro360::LibIsMarker(marker);
-        DWORD cat = *reinterpret_cast<const DWORD*>(t + 1076);
-        if (metro360::FindIsAppByMarker(marker)) {
-            cat = metro360::kAppCategoryApps;
-            *reinterpret_cast<DWORD*>(t + 1076) = cat;
-        }
-
-        // Apply custom display name override (both injected .xex and renamed GOD/XBLA).
-        WCHAR custom_name[64];
-        if (metro360::FindTitleOverride(tid, marker, custom_name)) {
-            metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 9308), 64, custom_name);
-        }
-
-        // Apply downloaded cover URI directly onto TitleInfo so stock gameslibrary:/applibrary: renders it offline!
-        WCHAR cov_uri[260];
-        const bool has_cover = metro360::ResolveCoverUriForTitle(tid, marker, cov_uri);
+        const bool has_cover = ApplyTitleCustomizations(ti, marker, true);
+        const DWORD cat = *reinterpret_cast<const DWORD*>(t + 1076);
         if (has_cover) {
-            metro360::LibWcsCopySafe(reinterpret_cast<WCHAR*>(t + 536), 260, cov_uri);
-
-            void** vt = *reinterpret_cast<void***>(t);
-            if (vt && MmIsAddressValid(vt) && MmIsAddressValid(vt + 2) && vt[2] &&
-                MmIsAddressValid(vt[2])) {
-                TitleGetImagePathVFn get_img_buf = reinterpret_cast<TitleGetImagePathVFn>(vt[2]);
-                LPWSTR img_dst = get_img_buf(ti);
-                if (img_dst && MmIsAddressValid(img_dst) && MmIsAddressValid(img_dst + 259)) {
-                    metro360::LibWcsCopySafe(img_dst, 260, cov_uri);
-                    t[1069] = 1;  // bHasImagePath = TRUE (instant ready, skips 10s wait!)
-                }
-            }
             PluginLog("[lib] cover applied for TID=0x%08lX marker='%s'",
                       static_cast<unsigned long>(tid), marker ? marker : "");
         }
@@ -831,6 +858,68 @@ static BOOL Hook_AddTitleInfo(void* mgr, void* ti) {
         }
     }
     return orig(mgr, ti);
+}
+
+static LONG Hook_StartMetaTask(void* task, BYTE* pDone) {
+    MetaTaskFn orig_start  = reinterpret_cast<MetaTaskFn>(Trampoline_StartMetaTask);
+    MetaTaskFn orig_finish = reinterpret_cast<MetaTaskFn>(Trampoline_FinishMetaTask);
+
+    if (task && MmIsAddressValid(task) && MmIsAddressValid(static_cast<BYTE*>(task) + 583)) {
+        BYTE* tk = static_cast<BYTE*>(task);
+        const char* marker = reinterpret_cast<const char*>(tk + 288);
+        if (metro360::LibIsMarker(marker)) {
+            char marker_copy[44];
+            metro360::LibStrCopy(marker_copy, sizeof(marker_copy), marker);
+
+            BYTE* pLoad = *reinterpret_cast<BYTE**>(tk + 580);
+            void* ti = NULL;
+            if (pLoad && MmIsAddressValid(pLoad) && MmIsAddressValid(pLoad + 368)) {
+                // Force S_OK so FinishContentMetaTask skips RemoveTitleInfo!
+                *reinterpret_cast<LONG*>(pLoad + 12) = 0;
+                BYTE* pContent = *reinterpret_cast<BYTE**>(pLoad + 360);
+                if (pContent && MmIsAddressValid(pContent) && MmIsAddressValid(pContent + 38403)) {
+                    *reinterpret_cast<DWORD*>(pContent + 38400) = *reinterpret_cast<const DWORD*>(tk + 348);
+                } else {
+                    pLoad[368] = 0;
+                }
+                ti = *reinterpret_cast<void**>(pLoad + 364);
+                if (ti && MmIsAddressValid(ti)) {
+                    ApplyTitleCustomizations(ti, marker_copy, true);
+                }
+            }
+
+            // Finish synchronously via stock trampoline (frees pLoad, sets *pDone=1, returns S_OK).
+            LONG hr = orig_finish(task, pDone);
+            if (ti && MmIsAddressValid(ti)) {
+                ApplyTitleCustomizations(ti, marker_copy, true);
+            }
+            PluginLog("[lib] StartMetaTask bypassed STFS for '%s' -> hr=0x%08lX", marker_copy, hr);
+            return hr;
+        }
+    }
+    return orig_start(task, pDone);
+}
+
+static LONG Hook_FinishMetaTask(void* task, BYTE* pDone) {
+    MetaTaskFn orig = reinterpret_cast<MetaTaskFn>(Trampoline_FinishMetaTask);
+
+    void* ti = NULL;
+    char marker_copy[44];
+    marker_copy[0] = '\0';
+    if (task && MmIsAddressValid(task) && MmIsAddressValid(static_cast<BYTE*>(task) + 583)) {
+        BYTE* tk = static_cast<BYTE*>(task);
+        metro360::LibStrCopy(marker_copy, sizeof(marker_copy), reinterpret_cast<const char*>(tk + 288));
+        BYTE* pLoad = *reinterpret_cast<BYTE**>(tk + 580);
+        if (pLoad && MmIsAddressValid(pLoad) && MmIsAddressValid(pLoad + 367)) {
+            ti = *reinterpret_cast<void**>(pLoad + 364);
+        }
+    }
+
+    LONG hr = orig(task, pDone);
+    if (hr >= 0 && pDone && MmIsAddressValid(pDone) && *pDone != 0 && ti && MmIsAddressValid(ti)) {
+        ApplyTitleCustomizations(ti, marker_copy, true);
+    }
+    return hr;
 }
 
 static LONG Hook_TitleLaunch(void* ti, DWORD dwUserIndex, DWORD arg3, DWORD arg4) {
@@ -1010,8 +1099,28 @@ static bool InstallDashHooks() {
     }
     PluginLog("dash hook LaunchContent @ 0x%08lX: %s", addr_lc, ok_lc ? "OK" : "SIGNATURE_MISMATCH");
 
+    bool ok_smt = false;
+    const ULONG addr_smt = ResolveDashFn(kAddrStartMetaTask, kExpStartMetaTask);
+    if (addr_smt) {
+        ok_smt = metro360::InstallDetour4(
+            addr_smt, kExpStartMetaTask,
+            reinterpret_cast<void*>(Hook_StartMetaTask),
+            reinterpret_cast<void*>(Trampoline_StartMetaTask), 24);
+    }
+    PluginLog("dash hook StartMetaTask @ 0x%08lX: %s", addr_smt, ok_smt ? "OK" : "SIGNATURE_MISMATCH");
+
+    bool ok_fmt = false;
+    const ULONG addr_fmt = ResolveDashFn(kAddrFinishMetaTask, kExpFinishMetaTask);
+    if (addr_fmt) {
+        ok_fmt = metro360::InstallDetour4(
+            addr_fmt, kExpFinishMetaTask,
+            reinterpret_cast<void*>(Hook_FinishMetaTask),
+            reinterpret_cast<void*>(Trampoline_FinishMetaTask), 24);
+    }
+    PluginLog("dash hook FinishMetaTask @ 0x%08lX: %s", addr_fmt, ok_fmt ? "OK" : "SIGNATURE_MISMATCH");
+
     return ok_load || ok_exec || ok_nav || ok_launch || ok_dsb || ok_dgb || ok_dcf || ok_dpl1 || ok_dpl2 ||
-           ok_enum || ok_add || ok_tl || ok_lc;
+           ok_enum || ok_add || ok_tl || ok_lc || ok_smt || ok_fmt;
 }
 
 static DWORD WINAPI MonitorThread(LPVOID) {
@@ -1045,7 +1154,9 @@ static DWORD WINAPI MonitorThread(LPVOID) {
         reinterpret_cast<ULONG>(Trampoline_EnumDeviceContent),
         reinterpret_cast<ULONG>(Trampoline_AddTitleInfo),
         reinterpret_cast<ULONG>(Trampoline_TitleLaunch),
-        reinterpret_cast<ULONG>(Trampoline_LaunchContent)
+        reinterpret_cast<ULONG>(Trampoline_LaunchContent),
+        reinterpret_cast<ULONG>(Trampoline_StartMetaTask),
+        reinterpret_cast<ULONG>(Trampoline_FinishMetaTask)
     };
     (void)keep_t;
 
