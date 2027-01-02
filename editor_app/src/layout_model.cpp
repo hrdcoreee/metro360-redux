@@ -1,14 +1,75 @@
 #include "layout_model.h"
 #include "kernel_mount.h"
 
+#include <ctype.h>
+#include <dirent.h>
+#include <math.h>
+#include <netdb.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+#include <xsdk/net.h>
+#include <xsdk/system.h>
+
+#define _snprintf snprintf
+#define _stricmp  strcasecmp
+#define _strnicmp strncasecmp
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBI_WRITE_NO_STDIO
 #include "stb_image_write.h"
+
+static void StrToLowerInPlace(char* s) {
+    if (!s) return;
+    for (; *s; ++s) *s = static_cast<char>(tolower(static_cast<unsigned char>(*s)));
+}
+
+static void Utf16BeToUtf8(const uint16_t* src, size_t max_chars, char* out, size_t out_cap) {
+    if (!out || out_cap == 0) return;
+    size_t oi = 0;
+    for (size_t i = 0; i < max_chars && src[i] != 0; ++i) {
+        uint32_t cp = src[i];
+        if (cp >= 0xD800u && cp <= 0xDBFFu && (i + 1) < max_chars) {
+            uint32_t lo = src[i + 1];
+            if (lo >= 0xDC00u && lo <= 0xDFFFu) {
+                cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                ++i;
+            }
+        }
+        if (cp < 0x80u) {
+            if (oi + 1 >= out_cap) break;
+            out[oi++] = static_cast<char>(cp);
+        } else if (cp < 0x800u) {
+            if (oi + 2 >= out_cap) break;
+            out[oi++] = static_cast<char>(0xC0u | (cp >> 6));
+            out[oi++] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        } else if (cp < 0x10000u) {
+            if (oi + 3 >= out_cap) break;
+            out[oi++] = static_cast<char>(0xE0u | (cp >> 12));
+            out[oi++] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+            out[oi++] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        } else {
+            if (oi + 4 >= out_cap) break;
+            out[oi++] = static_cast<char>(0xF0u | (cp >> 18));
+            out[oi++] = static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu));
+            out[oi++] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+            out[oi++] = static_cast<char>(0x80u | (cp & 0x3Fu));
+        }
+    }
+    out[oi] = '\0';
+}
+
+static bool IsDirPosix(const char* path, const struct dirent* de) {
+    struct stat st;
+    if (stat(path, &st) == 0) return S_ISDIR(st.st_mode);
+    (void)de;
+    return false;
+}
 
 namespace {
 
@@ -353,36 +414,30 @@ static void DrawMiniGlyphRGB(unsigned char* img, int w, int h, const char* glyph
 
 static void ScanDirXex(const char* dir_path, int depth, XexEntry* out_list, int* count, int max_count) {
     if (depth > 2 || *count >= max_count) return;
-    char pattern[200];
-    _snprintf(pattern, sizeof(pattern) - 1, "%s\\*", dir_path);
-    pattern[sizeof(pattern) - 1] = '\0';
-
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pattern, &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
+    DIR* d = opendir(dir_path);
+    if (!d) return;
+    struct dirent* de;
+    while ((de = readdir(d)) != NULL && *count < max_count) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
         char full[220];
-        _snprintf(full, sizeof(full) - 1, "%s\\%s", dir_path, fd.cFileName);
-        full[sizeof(full) - 1] = '\0';
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+        snprintf(full, sizeof(full), "%s\\%s", dir_path, de->d_name);
+        if (IsDirPosix(full, de)) {
             ScanDirXex(full, depth + 1, out_list, count, max_count);
         } else {
-            size_t len = strlen(fd.cFileName);
-            if (len > 4 && _stricmp(fd.cFileName + len - 4, ".xex") == 0 && *count < max_count) {
+            size_t len = strlen(de->d_name);
+            if (len > 4 && _stricmp(de->d_name + len - 4, ".xex") == 0 && *count < max_count) {
                 CopyStr(out_list[*count].path, sizeof(out_list[*count].path), full);
-                // Use parent folder name if filename is default.xex
-                if (_stricmp(fd.cFileName, "default.xex") == 0) {
+                if (_stricmp(de->d_name, "default.xex") == 0) {
                     const char* sl = strrchr(dir_path, '\\');
-                    CopyStr(out_list[*count].label, sizeof(out_list[*count].label), sl ? (sl + 1) : fd.cFileName);
+                    CopyStr(out_list[*count].label, sizeof(out_list[*count].label), sl ? (sl + 1) : de->d_name);
                 } else {
-                    CopyStr(out_list[*count].label, sizeof(out_list[*count].label), fd.cFileName);
+                    CopyStr(out_list[*count].label, sizeof(out_list[*count].label), de->d_name);
                 }
                 (*count)++;
             }
         }
-    } while (FindNextFileA(h, &fd) && *count < max_count);
-    FindClose(h);
+    }
+    closedir(d);
 }
 
 }  // namespace
@@ -390,7 +445,7 @@ static void ScanDirXex(const char* dir_path, int depth, XexEntry* out_list, int*
 bool IsConsoleRussian() {
     static int cached = -1;
     if (cached < 0) {
-        cached = (XGetLanguage() == XC_LANGUAGE_RUSSIAN) ? 1 : 0;
+        cached = (xsdk_system_language() == XSDK_LANGUAGE_RUSSIAN) ? 1 : 0;
     }
     return cached != 0;
 }
@@ -408,7 +463,7 @@ const TemplateDef* FindTemplate(const char* uri_or_key) {
     if (!uri_or_key) return &kTemplates[0];
     char clean[64];
     CopyStr(clean, sizeof(clean), uri_or_key);
-    _strlwr(clean);
+    StrToLowerInPlace(clean);
     const char* p = clean;
     if (strncmp(p, "epix://", 7) == 0) p += 7;
     char key[64];
@@ -522,42 +577,41 @@ void InitDefaultManifest(DashManifest* m, const char* home_template) {
     InitDefaultSlot(&m->channels[4].slots[5], &kActions[19]);
 }
 
-bool LoadFileToBuffer(const char* path, char** out_buf, DWORD* out_size) {
+bool LoadFileToBuffer(const char* path, char** out_buf, uint32_t* out_size) {
     *out_buf = NULL;
     if (out_size) *out_size = 0;
-    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    DWORD sz = GetFileSize(h, NULL);
-    if (sz == 0 || sz == static_cast<DWORD>(-1) || sz > 512 * 1024) {
-        CloseHandle(h);
+    FILE* fp = fopen(path, "rb");
+    if (!fp) return false;
+    fseek(fp, 0, SEEK_END);
+    long fsz = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (fsz <= 0 || fsz > 512 * 1024) {
+        fclose(fp);
         return false;
     }
+    uint32_t sz = static_cast<uint32_t>(fsz);
     char* buf = static_cast<char*>(malloc(sz + 1));
-    if (!buf) { CloseHandle(h); return false; }
-    DWORD got = 0;
-    bool ok = ReadFile(h, buf, sz, &got, NULL) && got == sz;
-    CloseHandle(h);
-    if (!ok) { free(buf); return false; }
+    if (!buf) { fclose(fp); return false; }
+    size_t got = fread(buf, 1, sz, fp);
+    fclose(fp);
+    if (got != sz) { free(buf); return false; }
     buf[sz] = '\0';
     *out_buf = buf;
     if (out_size) *out_size = sz;
     return true;
 }
 
-bool WriteFileAtomic(const char* path, const void* data, DWORD size) {
+bool WriteFileAtomic(const char* path, const void* data, uint32_t size) {
     char tmp[200];
-    _snprintf(tmp, sizeof(tmp) - 1, "%s.tmp", path);
-    tmp[sizeof(tmp) - 1] = '\0';
-
-    HANDLE h = CreateFileA(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    DWORD wrote = 0;
-    bool ok = WriteFile(h, data, size, &wrote, NULL) && wrote == size;
-    if (ok) FlushFileBuffers(h);
-    CloseHandle(h);
-    if (!ok) { DeleteFileA(tmp); return false; }
-    DeleteFileA(path);
-    if (!MoveFileA(tmp, path)) { DeleteFileA(tmp); return false; }
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE* fp = fopen(tmp, "wb");
+    if (!fp) return false;
+    size_t wrote = fwrite(data, 1, size, fp);
+    bool ok = (wrote == size) && (fflush(fp) == 0);
+    fclose(fp);
+    if (!ok) { unlink(tmp); return false; }
+    unlink(path);
+    if (rename(tmp, path) != 0) { unlink(tmp); return false; }
     return true;
 }
 
@@ -681,7 +735,7 @@ bool ParseDashHomeXml(const char* xml, DashManifest* out) {
     return out->channel_count > 0;
 }
 
-bool BuildDashHomeXml(const DashManifest* m, char* buf, size_t cap, DWORD* out_len) {
+bool BuildDashHomeXml(const DashManifest* m, char* buf, size_t cap, uint32_t* out_len) {
     if (!m || !buf || cap < 1024) return false;
     size_t pos = 0;
     buf[0] = '\0';
@@ -790,7 +844,7 @@ bool BuildDashHomeXml(const DashManifest* m, char* buf, size_t cap, DWORD* out_l
         if (!AppendStr(buf, cap, &pos, "        </channeldef>\n    </channel>\n")) return false;
     }
     if (!AppendStr(buf, cap, &pos, "</manifest>\n")) return false;
-    if (out_len) *out_len = static_cast<DWORD>(pos);
+    if (out_len) *out_len = static_cast<uint32_t>(pos);
     return true;
 }
 
@@ -833,15 +887,14 @@ bool RebuildLayoutsManifest(const PresetInfo* presets, int preset_count) {
 
     char* buf = static_cast<char*>(malloc(65536));
     if (!buf) return false;
-    DWORD len = 0;
+    uint32_t len = 0;
     bool ok = BuildDashHomeXml(&lm, buf, 65536, &len) && WriteFileAtomic("metro360:\\layouts.xml", buf, len);
     free(buf);
     if (ok) {
-        // Also write English layouts_en.xml for automatic language switching
         DashManifest lme = lm;
         for (int ci = 0; ci < lme.channel_count; ++ci) {
-            _snprintf(lme.channels[ci].description, sizeof(lme.channels[ci].description) - 1,
-                      ci == 0 ? "Layouts" : "Layouts %d", ci + 1);
+            snprintf(lme.channels[ci].description, sizeof(lme.channels[ci].description),
+                     ci == 0 ? "Layouts" : "Layouts %d", ci + 1);
             for (int si = 0; si < lme.channels[ci].slot_count; ++si) {
                 DashSlot* sl = &lme.channels[ci].slots[si];
                 if (_stricmp(sl->name, "Back") == 0) CopyStr(sl->description, sizeof(sl->description), "Back");
@@ -854,7 +907,7 @@ bool RebuildLayoutsManifest(const PresetInfo* presets, int preset_count) {
         }
         char* ebuf = static_cast<char*>(malloc(65536));
         if (ebuf) {
-            DWORD elen = 0;
+            uint32_t elen = 0;
             if (BuildDashHomeXml(&lme, ebuf, 65536, &elen))
                 WriteFileAtomic("metro360:\\layouts_en.xml", ebuf, elen);
             free(ebuf);
@@ -864,39 +917,40 @@ bool RebuildLayoutsManifest(const PresetInfo* presets, int preset_count) {
 }
 
 int ScanPresets(PresetInfo* out_list, int max_count) {
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA("metro360:\\layouts\\*.xml", &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
+    DIR* d = opendir("metro360:\\layouts");
+    if (!d) return 0;
     int count = 0;
-    do {
-        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && count < max_count) {
-            size_t len = strlen(fd.cFileName);
-            if (len > 4 && _stricmp(fd.cFileName + len - 4, ".xml") == 0) {
-                CopyStr(out_list[count].file, sizeof(out_list[count].file), fd.cFileName);
-                CopyStr(out_list[count].id, sizeof(out_list[count].id), fd.cFileName);
-                out_list[count].id[len - 4] = '\0';
-                _snprintf(out_list[count].preview, sizeof(out_list[count].preview) - 1, "%s.jpg", out_list[count].id);
+    struct dirent* de;
+    while ((de = readdir(d)) != NULL && count < max_count) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        char full[200];
+        snprintf(full, sizeof(full), "metro360:\\layouts\\%s", de->d_name);
+        if (IsDirPosix(full, de)) continue;
+        size_t len = strlen(de->d_name);
+        if (len > 4 && _stricmp(de->d_name + len - 4, ".xml") == 0) {
+            CopyStr(out_list[count].file, sizeof(out_list[count].file), de->d_name);
+            CopyStr(out_list[count].id, sizeof(out_list[count].id), de->d_name);
+            out_list[count].id[len - 4] = '\0';
+            snprintf(out_list[count].preview, sizeof(out_list[count].preview), "%s.jpg", out_list[count].id);
 
-                // Friendly titles for built-in presets
-                if (_stricmp(out_list[count].id, "grid4x2") == 0)
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\xA1\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB0 4x2", "4x2 Grid"));
-                else if (_stricmp(out_list[count].id, "classic_metro") == 0)
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x9A\xD0\xBB\xD0\xB0\xD1\x81\xD1\x81\xD0\xB8\xD0\xBA\xD0\xB0 Metro", "Classic Metro"));
-                else if (_stricmp(out_list[count].id, "hero_center") == 0)
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x93\xD0\xB5\xD1\x80\xD0\xBE\xD0\xB9 \xD0\xBF\xD0\xBE \xD1\x86\xD0\xB5\xD0\xBD\xD1\x82\xD1\x80\xD1\x83", "Center Hero"));
-                else if (_stricmp(out_list[count].id, "minimal_hero") == 0)
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x9C\xD0\xB8\xD0\xBD\xD0\xB8\xD0\xBC\xD0\xB0\xD0\xBB\xD0\xB8\xD0\xB7\xD0\xBC", "Minimal"));
-                else
-                    CopyStr(out_list[count].title, sizeof(out_list[count].title), out_list[count].id);
-                count++;
-            }
+            if (_stricmp(out_list[count].id, "grid4x2") == 0)
+                CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\xA1\xD0\xB5\xD1\x82\xD0\xBA\xD0\xB0 4x2", "4x2 Grid"));
+            else if (_stricmp(out_list[count].id, "classic_metro") == 0)
+                CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x9A\xD0\xBB\xD0\xB0\xD1\x81\xD1\x81\xD0\xB8\xD0\xBA\xD0\xB0 Metro", "Classic Metro"));
+            else if (_stricmp(out_list[count].id, "hero_center") == 0)
+                CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x93\xD0\xB5\xD1\x80\xD0\xBE\xD0\xB9 \xD0\xBF\xD0\xBE \xD1\x86\xD0\xB5\xD0\xBD\xD1\x82\xD1\x80\xD1\x83", "Center Hero"));
+            else if (_stricmp(out_list[count].id, "minimal_hero") == 0)
+                CopyStr(out_list[count].title, sizeof(out_list[count].title), LocStr("\xD0\x9C\xD0\xB8\xD0\xBD\xD0\xB8\xD0\xBC\xD0\xB0\xD0\xBB\xD0\xB8\xD0\xB7\xD0\xBC", "Minimal"));
+            else
+                CopyStr(out_list[count].title, sizeof(out_list[count].title), out_list[count].id);
+            count++;
         }
-    } while (FindNextFileA(h, &fd) && count < max_count);
-    FindClose(h);
+    }
+    closedir(d);
     return count;
 }
 
-bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path, ULONG accent_rgb) {
+bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path, uint32_t accent_rgb) {
     (void)title;
     if (!m || !out_path) return false;
     const int W = 512, H = 512;
@@ -994,7 +1048,7 @@ bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const cha
     jb.data = static_cast<unsigned char*>(malloc(jb.cap));
     bool ok = false;
     if (jb.data && stbi_write_jpg_to_func(JpgWriteCallback, &jb, W, H, 3, img, 90)) {
-        ok = WriteFileAtomic(out_path, jb.data, static_cast<DWORD>(jb.len));
+        ok = WriteFileAtomic(out_path, jb.data, static_cast<uint32_t>(jb.len));
     }
     if (jb.data) free(jb.data);
     free(img);
@@ -1005,12 +1059,12 @@ bool SavePresetWithPreview(const char* id, const char* title, const DashManifest
     char safe_id[48];
     SanitizeId(id, safe_id, sizeof(safe_id));
 
-    CreateDirectoryA("metro360:\\layouts", NULL);
-    CreateDirectoryA("metro360:\\previews", NULL);
+    mkdir("metro360:\\layouts", 0755);
+    mkdir("metro360:\\previews", 0755);
 
     char* buf = static_cast<char*>(malloc(131072));
     if (!buf) return false;
-    DWORD len = 0;
+    uint32_t len = 0;
     if (!BuildDashHomeXml(m, buf, 131072, &len)) {
         free(buf);
         return false;
@@ -1108,11 +1162,11 @@ static unsigned char ClampByteI(int v) {
     return static_cast<unsigned char>(v);
 }
 
-static DWORD PackArgb(unsigned a, int r, int g, int b) {
+static uint32_t PackArgb(unsigned a, int r, int g, int b) {
     return ((a & 0xFFu) << 24) |
-           (static_cast<DWORD>(ClampByteI(r)) << 16) |
-           (static_cast<DWORD>(ClampByteI(g)) << 8) |
-            static_cast<DWORD>(ClampByteI(b));
+           (static_cast<uint32_t>(ClampByteI(r)) << 16) |
+           (static_cast<uint32_t>(ClampByteI(g)) << 8) |
+            static_cast<uint32_t>(ClampByteI(b));
 }
 
 }  // namespace
@@ -1122,7 +1176,7 @@ const AccentPreset* GetAccentPresets(int* out_count) {
     return kAccentPresets;
 }
 
-void FormatAccentHex(ULONG rgb, char out[7]) {
+void FormatAccentHex(uint32_t rgb, char out[7]) {
     static const char kHex[] = "0123456789ABCDEF";
     rgb &= 0xFFFFFFu;
     out[0] = kHex[(rgb >> 20) & 0xF];
@@ -1134,9 +1188,9 @@ void FormatAccentHex(ULONG rgb, char out[7]) {
     out[6] = '\0';
 }
 
-ULONG LoadAccentColor() {
+uint32_t LoadAccentColor() {
     char* buf = NULL;
-    DWORD sz = 0;
+    uint32_t sz = 0;
     if (!LoadFileToBuffer("metro360:\\accent.txt", &buf, &sz) || !buf || sz < 6) {
         if (buf) free(buf);
         return 0x107C10u;
@@ -1144,24 +1198,24 @@ ULONG LoadAccentColor() {
     const char* s = buf;
     while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') ++s;
     if (*s == '#') ++s;
-    ULONG val = 0;
+    uint32_t val = 0;
     bool ok = true;
     for (int i = 0; i < 6; ++i) {
         int d = HexValEd(s[i]);
         if (d < 0) { ok = false; break; }
-        val = (val << 4) | static_cast<ULONG>(d);
+        val = (val << 4) | static_cast<uint32_t>(d);
     }
     free(buf);
     return ok ? (val & 0xFFFFFFu) : 0x107C10u;
 }
 
-bool SaveAccentColor(ULONG rgb) {
+bool SaveAccentColor(uint32_t rgb) {
     char hex[7];
     FormatAccentHex(rgb, hex);
     return WriteFileAtomic("metro360:\\accent.txt", hex, 6);
 }
 
-void ComputeAccentPalette(ULONG base_rgb, AccentPalette* out) {
+void ComputeAccentPalette(uint32_t base_rgb, AccentPalette* out) {
     if (!out) return;
     const int r = static_cast<int>((base_rgb >> 16) & 0xFFu);
     const int g = static_cast<int>((base_rgb >> 8)  & 0xFFu);
@@ -1307,7 +1361,7 @@ static void ParseLibArray(const char* json, const char* key, const char* kind, L
         const char* oe = strchr(os, '}');
         if (!oe) break;
         LibraryEntry& e = out_items[(*io_cnt)++];
-        ZeroMemory(&e, sizeof(e));
+        memset(&e, 0, sizeof(e));
         CopyStr(e.kind, sizeof(e.kind), kind);
         JsonReadField(os, oe, "id", e.id, sizeof(e.id));
         JsonReadField(os, oe, "title", e.title, sizeof(e.title));
@@ -1331,64 +1385,59 @@ static bool IsEightHexEd(const char* s) {
 
 static bool ReadXexTidEd(const char* path, char out_tid[9]) {
     out_tid[0] = '\0';
-    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    BYTE hdr[4096];
-    DWORD got = 0;
-    BOOL ok = ReadFile(h, hdr, sizeof(hdr), &got, NULL);
-    if (!ok || got < 0x20 || memcmp(hdr, "XEX2", 4) != 0) {
-        CloseHandle(h);
+    FILE* fp = fopen(path, "rb");
+    if (!fp) return false;
+    uint8_t hdr[4096];
+    size_t got = fread(hdr, 1, sizeof(hdr), fp);
+    if (got < 0x20 || memcmp(hdr, "XEX2", 4) != 0) {
+        fclose(fp);
         return false;
     }
-    const DWORD opt_cnt = *reinterpret_cast<const DWORD*>(hdr + 0x14);
+    uint32_t opt_cnt = 0;
+    memcpy(&opt_cnt, hdr + 0x14, 4);
     bool found = false;
-    for (DWORD i = 0; i < opt_cnt && i < 256; ++i) {
-        const DWORD off = 0x18u + i * 8u;
+    for (uint32_t i = 0; i < opt_cnt && i < 256; ++i) {
+        const uint32_t off = 0x18u + i * 8u;
         if (off + 8u > got) break;
-        const DWORD key = *reinterpret_cast<const DWORD*>(hdr + off);
-        const DWORD val = *reinterpret_cast<const DWORD*>(hdr + off + 4u);
+        uint32_t key = 0, val = 0;
+        memcpy(&key, hdr + off, 4);
+        memcpy(&val, hdr + off + 4u, 4);
         if (key == 0x00040006u) {
-            DWORD tid = 0;
+            uint32_t tid = 0;
             if (val + 0x10u <= got) {
-                tid = *reinterpret_cast<const DWORD*>(hdr + val + 0x0Cu);
+                memcpy(&tid, hdr + val + 0x0Cu, 4);
                 found = (tid != 0 && tid != 0xFFFF0000u && tid != 0xFFFFFFFFu);
-            } else if (SetFilePointer(h, static_cast<LONG>(val + 0x0Cu), NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER) {
-                DWORD g2 = 0;
-                if (ReadFile(h, &tid, 4, &g2, NULL) && g2 == 4 &&
-                    tid != 0 && tid != 0xFFFF0000u && tid != 0xFFFFFFFFu) found = true;
+            } else if (fseek(fp, static_cast<long>(val + 0x0Cu), SEEK_SET) == 0) {
+                if (fread(&tid, 1, 4, fp) == 4 && tid != 0 && tid != 0xFFFF0000u && tid != 0xFFFFFFFFu) found = true;
             }
             if (found) {
-                _snprintf(out_tid, 9, "%08lX", static_cast<unsigned long>(tid));
-                out_tid[8] = '\0';
+                snprintf(out_tid, 9, "%08X", tid);
             }
             break;
         }
     }
-    CloseHandle(h);
+    fclose(fp);
     return found;
 }
 
-static bool ReadStfsEd(const char* path, char out_tid[9], DWORD* out_type, char out_name[96]) {
+static bool ReadStfsEd(const char* path, char out_tid[9], uint32_t* out_type, char out_name[96]) {
     out_tid[0] = '\0'; out_name[0] = '\0'; *out_type = 0;
-    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    BYTE buf[0x600];
-    DWORD got = 0;
-    BOOL ok = ReadFile(h, buf, sizeof(buf), &got, NULL);
-    CloseHandle(h);
-    if (!ok || got < 0x520u) return false;
+    FILE* fp = fopen(path, "rb");
+    if (!fp) return false;
+    uint8_t buf[0x600];
+    size_t got = fread(buf, 1, sizeof(buf), fp);
+    fclose(fp);
+    if (got < 0x520u) return false;
     if (memcmp(buf, "CON ", 4) != 0 && memcmp(buf, "LIVE", 4) != 0 && memcmp(buf, "PIRS", 4) != 0) return false;
-    *out_type = *reinterpret_cast<const DWORD*>(buf + 0x344);
-    DWORD tid = *reinterpret_cast<const DWORD*>(buf + 0x360);
-    if (tid != 0) {
-        _snprintf(out_tid, 9, "%08lX", static_cast<unsigned long>(tid));
-        out_tid[8] = '\0';
-    }
-    WCHAR wname[65];
-    ZeroMemory(wname, sizeof(wname));
-    memcpy(wname, buf + 0x411, 64 * sizeof(WCHAR));
-    WideCharToMultiByte(CP_UTF8, 0, wname, -1, out_name, 95, NULL, NULL);
-    out_name[95] = '\0';
+    uint32_t ct = 0, tid = 0;
+    memcpy(&ct, buf + 0x344, 4);
+    memcpy(&tid, buf + 0x360, 4);
+    *out_type = ct;
+    if (tid != 0) snprintf(out_tid, 9, "%08X", tid);
+    uint16_t wname[65];
+    memset(wname, 0, sizeof(wname));
+    memcpy(wname, buf + 0x411, 64 * sizeof(uint16_t));
+    Utf16BeToUtf8(wname, 64, out_name, 96);
     TrimInPlace(out_name);
     return true;
 }
@@ -1418,12 +1467,8 @@ static void EnsureUniqueId(const LibraryEntry* items, int cnt, const char* raw, 
 
 static void ScanLibXexRec(const char* dir, const char* kind, int depth, LibraryEntry* out_items, int* io_cnt, int max_count) {
     if (depth > 2 || *io_cnt >= max_count) return;
-    char pat[260];
-    _snprintf(pat, sizeof(pat) - 1, "%s\\*", dir);
-    pat[sizeof(pat) - 1] = '\0';
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pat, &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
+    DIR* d = opendir(dir);
+    if (!d) return;
 
     bool has_def = false;
     char def_path[260];
@@ -1431,29 +1476,31 @@ static void ScanLibXexRec(const char* dir, const char* kind, int depth, LibraryE
     struct Sub { char name[128]; bool is_dir; };
     Sub subs[32];
     int scnt = 0;
-    do {
-        if (fd.cFileName[0] == '.' && (fd.cFileName[1] == '\0' || (fd.cFileName[1] == '.' && fd.cFileName[2] == '\0'))) continue;
-        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-            if (scnt < 32) { CopyStr(subs[scnt].name, 128, fd.cFileName); subs[scnt].is_dir = true; scnt++; }
-        } else if (_stricmp(fd.cFileName, "default.xex") == 0) {
+    struct dirent* de;
+    while ((de = readdir(d)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        char full[260];
+        snprintf(full, sizeof(full), "%s\\%s", dir, de->d_name);
+        if (IsDirPosix(full, de)) {
+            if (scnt < 32) { CopyStr(subs[scnt].name, 128, de->d_name); subs[scnt].is_dir = true; scnt++; }
+        } else if (_stricmp(de->d_name, "default.xex") == 0) {
             has_def = true;
-            _snprintf(def_path, sizeof(def_path) - 1, "%s\\%s", dir, fd.cFileName);
-            def_path[sizeof(def_path) - 1] = '\0';
+            snprintf(def_path, sizeof(def_path), "%s\\%s", dir, de->d_name);
         } else {
-            size_t len = strlen(fd.cFileName);
-            if (len > 4 && _stricmp(fd.cFileName + len - 4, ".xex") == 0 && _stricmp(fd.cFileName, "metro360-redux.xex") != 0 && scnt < 32) {
-                CopyStr(subs[scnt].name, 128, fd.cFileName);
+            size_t len = strlen(de->d_name);
+            if (len > 4 && _stricmp(de->d_name + len - 4, ".xex") == 0 && _stricmp(de->d_name, "metro360-redux.xex") != 0 && scnt < 32) {
+                CopyStr(subs[scnt].name, 128, de->d_name);
                 subs[scnt].is_dir = false;
                 scnt++;
             }
         }
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
+    }
+    closedir(d);
 
     if (has_def && depth >= 1 && *io_cnt < max_count) {
         if (!HasLibLaunch(out_items, *io_cnt, def_path)) {
             LibraryEntry& e = out_items[*io_cnt];
-            ZeroMemory(&e, sizeof(e));
+            memset(&e, 0, sizeof(e));
             const char* slash = strrchr(dir, '\\');
             CopyStr(e.kind, sizeof(e.kind), kind);
             CopyStr(e.title, sizeof(e.title), slash ? slash + 1 : dir);
@@ -1468,13 +1515,12 @@ static void ScanLibXexRec(const char* dir, const char* kind, int depth, LibraryE
 
     for (int i = 0; i < scnt && *io_cnt < max_count; ++i) {
         char full[260];
-        _snprintf(full, sizeof(full) - 1, "%s\\%s", dir, subs[i].name);
-        full[sizeof(full) - 1] = '\0';
+        snprintf(full, sizeof(full), "%s\\%s", dir, subs[i].name);
         if (subs[i].is_dir) {
             if (_stricmp(subs[i].name, "metro360") != 0) ScanLibXexRec(full, kind, depth + 1, out_items, io_cnt, max_count);
         } else if (!HasLibLaunch(out_items, *io_cnt, full)) {
             LibraryEntry& e = out_items[*io_cnt];
-            ZeroMemory(&e, sizeof(e));
+            memset(&e, 0, sizeof(e));
             char stem[96];
             CopyStr(stem, sizeof(stem), subs[i].name);
             char* dot = strrchr(stem, '.');
@@ -1490,40 +1536,12 @@ static void ScanLibXexRec(const char* dir, const char* kind, int depth, LibraryE
     }
 }
 
-extern "C" {
-    int    WINAPI NetDll_XNetStartup(DWORD xnc, XNetStartupParams* xnsp);
-    int    WINAPI NetDll_WSAStartup(DWORD xnc, WORD wVersionRequested, LPWSADATA lpWSAData);
-    int    WINAPI NetDll_XNetDnsLookup(DWORD xnc, const char* pszHost, WSAEVENT hEvent, XNDNS** ppXNDns);
-    int    WINAPI NetDll_XNetDnsRelease(DWORD xnc, XNDNS* pxndns);
-    SOCKET WINAPI NetDll_socket(DWORD xnc, int af, int type, int protocol);
-    int    WINAPI NetDll_setsockopt(DWORD xnc, SOCKET s, int level, int optname, const char* optval, int optlen);
-    int    WINAPI NetDll_connect(DWORD xnc, SOCKET s, const struct sockaddr* name, int namelen);
-    int    WINAPI NetDll_send(DWORD xnc, SOCKET s, const char* buf, int len, int flags);
-    int    WINAPI NetDll_recv(DWORD xnc, SOCKET s, char* buf, int len, int flags);
-    int    WINAPI NetDll_closesocket(DWORD xnc, SOCKET s);
-}
-
-static bool g_ed_net_inited = false;
-
-static bool EnsureEditorNet() {
-    if (g_ed_net_inited) return true;
-    XNetStartupParams xnsp;
-    ZeroMemory(&xnsp, sizeof(xnsp));
-    xnsp.cfgSizeOfStruct = sizeof(xnsp);
-    xnsp.cfgFlags = XNET_STARTUP_BYPASS_SECURITY;
-    if (NetDll_XNetStartup(2, &xnsp) != 0) return false;
-    WSADATA wsa;
-    if (NetDll_WSAStartup(2, MAKEWORD(2, 2), &wsa) != 0) return false;
-    g_ed_net_inited = true;
-    return true;
-}
-
 }  // namespace
 
 int LoadLibraryJson(LibraryEntry* out_items, int max_count) {
     if (!out_items || max_count <= 0) return 0;
     char* buf = NULL;
-    DWORD sz = 0;
+    uint32_t sz = 0;
     if (!LoadFileToBuffer("metro360:\\library.json", &buf, &sz) || !buf) {
         if (buf) free(buf);
         return 0;
@@ -1539,12 +1557,12 @@ bool SaveLibraryJson(const LibraryEntry* items, int count) {
     char* buf = static_cast<char*>(malloc(65536));
     if (!buf) return false;
     size_t pos = 0;
-    pos += _snprintf(buf + pos, 65535 - pos, "{\n");
+    pos += snprintf(buf + pos, 65535 - pos, "{\n");
 
     const char* sections[2] = { "games", "apps" };
     const char* kinds[2]    = { "game",  "app" };
     for (int s = 0; s < 2; ++s) {
-        pos += _snprintf(buf + pos, 65535 - pos, "  \"%s\": [\n", sections[s]);
+        pos += snprintf(buf + pos, 65535 - pos, "  \"%s\": [\n", sections[s]);
         bool first = true;
         for (int i = 0; i < count && pos < 64500; ++i) {
             if (_stricmp(items[i].kind, kinds[s]) != 0) continue;
@@ -1555,58 +1573,57 @@ bool SaveLibraryJson(const LibraryEntry* items, int count) {
             JsonEscape(items[i].title_id, jtid, sizeof(jtid));
             JsonEscape(items[i].cover, jc, sizeof(jc));
             JsonEscape(items[i].icon, ji, sizeof(ji));
-            pos += _snprintf(buf + pos, 65535 - pos,
-                             "%s    {\"id\":\"%s\",\"kind\":\"%s\",\"title\":\"%s\",\"launchPath\":\"%s\",\"titleId\":\"%s\",\"coverFile\":\"%s\",\"iconPath\":\"%s\"}",
-                             first ? "" : ",\n", jid, kinds[s], jt, jl, jtid, jc, ji);
+            pos += snprintf(buf + pos, 65535 - pos,
+                            "%s    {\"id\":\"%s\",\"kind\":\"%s\",\"title\":\"%s\",\"launchPath\":\"%s\",\"titleId\":\"%s\",\"coverFile\":\"%s\",\"iconPath\":\"%s\"}",
+                            first ? "" : ",\n", jid, kinds[s], jt, jl, jtid, jc, ji);
             first = false;
         }
-        pos += _snprintf(buf + pos, 65535 - pos, "\n  ]%s\n", s == 0 ? "," : "");
+        pos += snprintf(buf + pos, 65535 - pos, "\n  ]%s\n", s == 0 ? "," : "");
     }
-    pos += _snprintf(buf + pos, 65535 - pos, "}\n");
-    bool ok = WriteFileAtomic("metro360:\\library.json", buf, static_cast<DWORD>(pos));
+    pos += snprintf(buf + pos, 65535 - pos, "}\n");
+    bool ok = WriteFileAtomic("metro360:\\library.json", buf, static_cast<uint32_t>(pos));
     free(buf);
     return ok;
 }
 
 int ScanConsoleMedia(LibraryEntry* out_items, int count, int max_count) {
     if (!out_items || max_count <= 0) return count;
-    // GOD / XBLA packages
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA("hdd1:\\Content\\0000000000000000\\*", &fd);
-    if (h != INVALID_HANDLE_VALUE) {
+    DIR* d = opendir("hdd1:\\Content\\0000000000000000");
+    if (d) {
         char tids[96][12];
         int tcnt = 0;
-        do {
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && IsEightHexEd(fd.cFileName) && tcnt < 96) {
-                CopyStr(tids[tcnt++], 12, fd.cFileName);
+        struct dirent* de;
+        while ((de = readdir(d)) != NULL) {
+            if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+            char full[160];
+            snprintf(full, sizeof(full), "hdd1:\\Content\\0000000000000000\\%s", de->d_name);
+            if (IsDirPosix(full, de) && IsEightHexEd(de->d_name) && tcnt < 96) {
+                CopyStr(tids[tcnt++], 12, de->d_name);
             }
-        } while (FindNextFileA(h, &fd));
-        FindClose(h);
+        }
+        closedir(d);
 
         const char* subs[2] = { "00007000", "000D0000" };
         for (int t = 0; t < tcnt && count < max_count; ++t) {
             for (int s = 0; s < 2 && count < max_count; ++s) {
-                char pat[160];
-                _snprintf(pat, sizeof(pat) - 1, "hdd1:\\Content\\0000000000000000\\%s\\%s\\*", tids[t], subs[s]);
-                pat[sizeof(pat) - 1] = '\0';
-                WIN32_FIND_DATAA pfd;
-                HANDLE hp = FindFirstFileA(pat, &pfd);
-                if (hp == INVALID_HANDLE_VALUE) continue;
-                do {
-                    if ((pfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
-                    if (pfd.nFileSizeHigh == 0 && pfd.nFileSizeLow < 0x1000u) continue;
-                    if (count >= max_count) break;
+                char dir_p[160];
+                snprintf(dir_p, sizeof(dir_p), "hdd1:\\Content\\0000000000000000\\%s\\%s", tids[t], subs[s]);
+                DIR* pd = opendir(dir_p);
+                if (!pd) continue;
+                struct dirent* pde;
+                while ((pde = readdir(pd)) != NULL && count < max_count) {
+                    if (strcmp(pde->d_name, ".") == 0 || strcmp(pde->d_name, "..") == 0) continue;
                     char pkg[220], launch[240];
-                    _snprintf(pkg, sizeof(pkg) - 1, "hdd1:\\Content\\0000000000000000\\%s\\%s\\%s", tids[t], subs[s], pfd.cFileName);
-                    pkg[sizeof(pkg) - 1] = '\0';
-                    _snprintf(launch, sizeof(launch) - 1, "@stfs:%s", pkg);
-                    launch[sizeof(launch) - 1] = '\0';
+                    snprintf(pkg, sizeof(pkg), "%s\\%s", dir_p, pde->d_name);
+                    struct stat pst;
+                    if (stat(pkg, &pst) != 0 || S_ISDIR(pst.st_mode) || pst.st_size < 0x1000) continue;
+                    snprintf(launch, sizeof(launch), "@stfs:%s", pkg);
                     if (HasLibLaunch(out_items, count, launch)) continue;
                     char tid[9], nm[96];
-                    DWORD ct = 0;
+                    uint32_t ct = 0;
                     if (ReadStfsEd(pkg, tid, &ct, nm) && (ct == 0x00007000u || ct == 0x000D0000u)) {
                         LibraryEntry& e = out_items[count];
-                        ZeroMemory(&e, sizeof(e));
+                        memset(&e, 0, sizeof(e));
                         CopyStr(e.kind, sizeof(e.kind), "game");
                         CopyStr(e.title_id, sizeof(e.title_id), tid[0] ? tid : tids[t]);
                         CopyStr(e.title, sizeof(e.title), nm[0] ? nm : tids[t]);
@@ -1615,8 +1632,8 @@ int ScanConsoleMedia(LibraryEntry* out_items, int count, int max_count) {
                         EnsureUniqueId(out_items, count, e.title, e.id);
                         count++;
                     }
-                } while (FindNextFileA(hp, &pfd));
-                FindClose(hp);
+                }
+                closedir(pd);
             }
         }
     }
@@ -1683,10 +1700,9 @@ int ListDirForXex(const char* dir_path, BrowseEntry* out_list, int max_count) {
         cnt++;
 
         if (cnt < max_count) {
-            WIN32_FIND_DATAA ufd;
-            HANDLE hu = FindFirstFileA("usb0:\\*", &ufd);
-            if (hu != INVALID_HANDLE_VALUE) {
-                FindClose(hu);
+            DIR* ud = opendir("usb0:\\");
+            if (ud) {
+                closedir(ud);
                 CopyStr(out_list[cnt].name, sizeof(out_list[cnt].name), "usb0:\\");
                 CopyStr(out_list[cnt].full_path, sizeof(out_list[cnt].full_path), "usb0:");
                 out_list[cnt].is_dir = true;
@@ -1703,32 +1719,26 @@ int ListDirForXex(const char* dir_path, BrowseEntry* out_list, int max_count) {
         clean_dir[--dlen] = '\0';
     }
 
-    char pat[256];
-    _snprintf(pat, sizeof(pat) - 1, "%s\\*", clean_dir);
-    pat[sizeof(pat) - 1] = '\0';
+    DIR* d = opendir(clean_dir);
+    if (!d) return 0;
 
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pat, &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-
-    do {
-        if (fd.cFileName[0] == '.' &&
-            (fd.cFileName[1] == '\0' || (fd.cFileName[1] == '.' && fd.cFileName[2] == '\0'))) {
-            continue;
-        }
-        bool is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    struct dirent* de;
+    while ((de = readdir(d)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        char full[260];
+        snprintf(full, sizeof(full), "%s\\%s", clean_dir, de->d_name);
+        bool is_dir = IsDirPosix(full, de);
         if (!is_dir) {
-            size_t flen = strlen(fd.cFileName);
-            if (flen <= 4 || _stricmp(fd.cFileName + flen - 4, ".xex") != 0) continue;
+            size_t flen = strlen(de->d_name);
+            if (flen <= 4 || _stricmp(de->d_name + flen - 4, ".xex") != 0) continue;
         }
         if (cnt >= max_count) break;
         BrowseEntry& e = out_list[cnt++];
-        CopyStr(e.name, sizeof(e.name), fd.cFileName);
-        _snprintf(e.full_path, sizeof(e.full_path) - 1, "%s\\%s", clean_dir, fd.cFileName);
-        e.full_path[sizeof(e.full_path) - 1] = '\0';
+        CopyStr(e.name, sizeof(e.name), de->d_name);
+        CopyStr(e.full_path, sizeof(e.full_path), full);
         e.is_dir = is_dir;
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
+    }
+    closedir(d);
 
     if (cnt > 1) {
         qsort(out_list, static_cast<size_t>(cnt), sizeof(BrowseEntry), CmpBrowseEntry);
@@ -1738,7 +1748,6 @@ int ListDirForXex(const char* dir_path, BrowseEntry* out_list, int max_count) {
 
 bool DownloadXboxCoverHttp(const char* title_id, const char* out_jpg_path) {
     if (!IsEightHexEd(title_id) || !out_jpg_path) return false;
-    if (!EnsureEditorNet()) return false;
 
     char tid_low[10];
     for (int i = 0; i < 8; ++i) {
@@ -1747,63 +1756,60 @@ bool DownloadXboxCoverHttp(const char* title_id, const char* out_jpg_path) {
     }
     tid_low[8] = '\0';
 
-    XNDNS* dns = NULL;
-    if (NetDll_XNetDnsLookup(2, "download.xbox.com", NULL, &dns) != 0 || !dns) return false;
-    for (int i = 0; i < 50 && dns->iStatus == WSAEINPROGRESS; ++i) Sleep(100);
-    if (dns->iStatus != 0 || dns->cina == 0) {
-        NetDll_XNetDnsRelease(2, dns);
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo* res = NULL;
+    if (getaddrinfo("download.xbox.com", "80", &hints, &res) != 0 || !res) {
         return false;
     }
-    IN_ADDR host_ip = dns->aina[0];
-    NetDll_XNetDnsRelease(2, dns);
 
-    SOCKET s = NetDll_socket(2, AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return false;
-    BOOL opt_true = TRUE;
-    NetDll_setsockopt(2, s, SOL_SOCKET, 0x5801, reinterpret_cast<const char*>(&opt_true), sizeof(opt_true));
-    DWORD timeout_ms = 6000;
-    NetDll_setsockopt(2, s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout_ms), sizeof(timeout_ms));
-
-    sockaddr_in addr;
-    ZeroMemory(&addr, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr = host_ip;
-    addr.sin_port = htons(80);
-    if (NetDll_connect(2, s, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
-        NetDll_closesocket(2, s);
+    int s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (s < 0) {
+        freeaddrinfo(res);
         return false;
     }
+    struct timeval tv = { 6, 0 };
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    if (connect(s, res->ai_addr, res->ai_addrlen) < 0) {
+        close(s);
+        freeaddrinfo(res);
+        return false;
+    }
+    freeaddrinfo(res);
 
     char req[256];
-    int rlen = _snprintf(req, sizeof(req) - 1,
+    int rlen = snprintf(req, sizeof(req),
         "GET /content/images/66acd000-77fe-1000-9115-d802%s/1033/boxartlg.jpg HTTP/1.0\r\n"
         "Host: download.xbox.com\r\n"
         "User-Agent: Xbox/2.0.17559.0\r\n"
         "Connection: close\r\n\r\n", tid_low);
-    NetDll_send(2, s, req, rlen, 0);
+    send(s, req, static_cast<size_t>(rlen), 0);
 
-    const DWORD kMaxBuf = 262144;
-    BYTE* resp = static_cast<BYTE*>(malloc(kMaxBuf));
-    if (!resp) { NetDll_closesocket(2, s); return false; }
-    DWORD total = 0;
+    const uint32_t kMaxBuf = 262144;
+    uint8_t* resp = static_cast<uint8_t*>(malloc(kMaxBuf));
+    if (!resp) { close(s); return false; }
+    uint32_t total = 0;
     while (total < kMaxBuf) {
-        int n = NetDll_recv(2, s, reinterpret_cast<char*>(resp + total), static_cast<int>(kMaxBuf - total), 0);
+        ssize_t n = recv(s, resp + total, static_cast<size_t>(kMaxBuf - total), 0);
         if (n <= 0) break;
-        total += static_cast<DWORD>(n);
+        total += static_cast<uint32_t>(n);
     }
-    NetDll_closesocket(2, s);
+    close(s);
 
     bool ok = false;
     if (total > 64) {
-        // Check HTTP 200 and locate "\r\n\r\n"
         resp[total < kMaxBuf ? total : (kMaxBuf - 1)] = '\0';
         if (strstr(reinterpret_cast<const char*>(resp), " 200 ") != NULL) {
             const char* sep = strstr(reinterpret_cast<const char*>(resp), "\r\n\r\n");
             if (sep) {
-                const BYTE* body = reinterpret_cast<const BYTE*>(sep + 4);
-                DWORD blen = total - static_cast<DWORD>(body - resp);
-                if (blen > 100 && body[0] == 0xFF && body[1] == 0xD8) {
-                    CreateDirectoryA("metro360:\\covers", NULL);
+                const uint8_t* body = reinterpret_cast<const uint8_t*>(sep + 4);
+                uint32_t blen = total - static_cast<uint32_t>(body - resp);
+                if (blen > 100 && body[0] == 0xFFu && body[1] == 0xD8u) {
+                    mkdir("metro360:\\covers", 0755);
                     ok = WriteFileAtomic(out_jpg_path, body, blen);
                 }
             }

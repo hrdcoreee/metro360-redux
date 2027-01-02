@@ -1,70 +1,80 @@
 #pragma once
 
-// Minimal kernel/XAM declarations backed by the user's XDK xboxkrnl.lib exports.
-// Avoids any external xkelib dependency.
+// Minimal kernel/XAM helpers backed by xenosworks/xsdk imports + verified
+// dynamic xboxkrnl.exe ordinals. Zero Microsoft XDK dependency.
 
-#include <xtl.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <xsdk/kernel.h>
+#include <xsdk/plugin.h>
 
+#include "plugin_crt.h"
+
+typedef void     (*ExAcquireReadWriteLockExclusiveFn)(void* lock);
+typedef void*    (*ExAllocatePoolFn)(uint32_t bytes);
+typedef void     (*ExFreePoolFn)(void* ptr);
+typedef void     (*ExReleaseReadWriteLockFn)(void* lock);
+typedef void     (*HalReturnToFirmwareFn)(uint32_t routine);
+
+struct MetroKernelProcs {
+    ExAcquireReadWriteLockExclusiveFn ex_acquire_rw_exclusive;
+    ExAllocatePoolFn                  ex_allocate_pool;
+    ExFreePoolFn                      ex_free_pool;
+    ExReleaseReadWriteLockFn          ex_release_rw;
+    HalReturnToFirmwareFn             hal_return_to_firmware;
+};
+
+#ifdef __cplusplus
 extern "C" {
+#endif
+extern MetroKernelProcs g_krnl;
+#ifdef __cplusplus
+}
+#endif
 
-typedef struct _METRO_STRING {
-    USHORT Length;
-    USHORT MaximumLength;
-    PCHAR  Buffer;
-} METRO_STRING, *PMETRO_STRING;
-
-typedef struct _METRO_KRNL_VERSION {
-    WORD Major;
-    WORD Minor;
-    WORD Build;
-    WORD Qfe;
-} METRO_KRNL_VERSION, *PMETRO_KRNL_VERSION;
-
-extern PMETRO_KRNL_VERSION XboxKrnlVersion;
-
-VOID RtlInitAnsiString(PMETRO_STRING DestinationString, const char* SourceString);
-LONG ObCreateSymbolicLink(PMETRO_STRING SymbolicLinkName, PMETRO_STRING DeviceName);
-LONG ObDeleteSymbolicLink(PMETRO_STRING SymbolicLinkName);
-
-LONG ExCreateThread(
-    PHANDLE ThreadHandle,
-    DWORD   StackSize,
-    LPDWORD ThreadId,
-    VOID*   ApiThreadStartup,
-    LPTHREAD_START_ROUTINE StartAddress,
-    LPVOID  Parameter,
-    DWORD   CreationFlags
-);
-
-LONG XexGetModuleHandle(const char* ModuleName, PHANDLE Hand);
-LONG XexGetProcedureAddress(HANDLE Hand, DWORD Ordinal, PVOID Address);
-BOOL MmIsAddressValid(PVOID Address);
-ULONG DbgPrint(const char* Format, ...);
-VOID HalReturnToFirmware(DWORD Routine);
-VOID ExAcquireReadWriteLockExclusive(PVOID Lock);
-VOID ExReleaseReadWriteLock(PVOID Lock);
-PVOID ExAllocatePool(DWORD NumberOfBytes);
-VOID  ExFreePool(PVOID P);
-
-}  // extern "C"
+inline bool InitKernelProcs() {
+    HANDLE hKrnl = 0;
+    if (XexGetModuleHandle("xboxkrnl.exe", &hKrnl) != 0 || hKrnl == 0) {
+        return false;
+    }
+    void* p = 0;
+    if (XexGetProcedureAddress(hKrnl, 0x007u, &p) == 0) g_krnl.ex_acquire_rw_exclusive = (ExAcquireReadWriteLockExclusiveFn)p;
+    if (XexGetProcedureAddress(hKrnl, 0x009u, &p) == 0) g_krnl.ex_allocate_pool        = (ExAllocatePoolFn)p;
+    if (XexGetProcedureAddress(hKrnl, 0x00Fu, &p) == 0) g_krnl.ex_free_pool            = (ExFreePoolFn)p;
+    if (XexGetProcedureAddress(hKrnl, 0x016u, &p) == 0) g_krnl.ex_release_rw           = (ExReleaseReadWriteLockFn)p;
+    if (XexGetProcedureAddress(hKrnl, 0x028u, &p) == 0) g_krnl.hal_return_to_firmware  = (HalReturnToFirmwareFn)p;
+    return g_krnl.ex_allocate_pool != 0 && g_krnl.ex_free_pool != 0;
+}
 
 inline void* SysAlloc(size_t bytes) {
-    if (bytes == 0) return NULL;
-    return ExAllocatePool(static_cast<DWORD>(bytes));
+    if (bytes == 0 || !g_krnl.ex_allocate_pool) return 0;
+    return g_krnl.ex_allocate_pool(static_cast<uint32_t>(bytes));
 }
 
 inline void SysFree(void* ptr) {
-    if (ptr) ExFreePool(ptr);
+    if (ptr && g_krnl.ex_free_pool) g_krnl.ex_free_pool(ptr);
 }
 
-inline PVOID ResolveXamProc(DWORD ordinal) {
-    HANDLE hXam = NULL;
-    if (XexGetModuleHandle("xam.xex", &hXam) != 0 || hXam == NULL) {
-        return NULL;
+inline void PluginSleepMs(uint32_t ms) {
+    int64_t interval = -static_cast<int64_t>(ms) * 10000LL;
+    KeDelayExecutionThread(0, 0, &interval);
+}
+
+inline uint32_t PluginTickMs() {
+    uint64_t t = 0;
+    KeQuerySystemTime(&t);
+    return static_cast<uint32_t>(t / 10000ULL);
+}
+
+inline void* ResolveXamProc(uint32_t ordinal) {
+    HANDLE hXam = 0;
+    if (XexGetModuleHandle("xam.xex", &hXam) != 0 || hXam == 0) {
+        return 0;
     }
-    PVOID proc = NULL;
+    void* proc = 0;
     if (XexGetProcedureAddress(hXam, ordinal, &proc) != 0) {
-        return NULL;
+        return 0;
     }
     return proc;
 }

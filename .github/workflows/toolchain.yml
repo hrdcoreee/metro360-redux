@@ -1,0 +1,56 @@
+name: Build xsdk Toolchain
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  XSDK_SHA: 6fc921789543ca47eb869419dfef9fac35912999
+  TOOLCHAIN_ARCHIVE: xsdk-toolchain-6fc92178-linux-x64.tar.zst
+
+jobs:
+  build-toolchain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential bison flex texinfo \
+            libgmp-dev libmpfr-dev libmpc-dev \
+            curl xz-utils patch python3 cmake ninja-build git zstd
+
+      - name: Clone xenosworks/xsdk at pinned commit
+        run: |
+          git clone https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
+          git -C "$HOME/xsdk" checkout "$XSDK_SHA"
+
+      - name: Build powerpc-xsdk-elf GCC 15.3 toolchain
+        run: |
+          PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" \
+            bash "$HOME/xsdk/tools/toolchain/build.sh"
+          rm -rf "$HOME/xsdk-gcc-work"
+
+      - name: Build libxsdk, libxsdk_plugin, and host shader compiler (libxsc.so)
+        run: |
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+          make -C "$HOME/xsdk" -j"$(nproc)" \
+            build/libxsdk.a \
+            build/libxsdk_plugin.a \
+            build/host/libxsc.so
+
+      - name: Pack toolchain archive
+        run: |
+          tar -C "$HOME" -cf - xsdk-gcc xsdk | zstd -T0 -10 -o "$TOOLCHAIN_ARCHIVE"
+          ls -lh "$TOOLCHAIN_ARCHIVE"
+
+      - name: Publish toolchain release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: xsdk-toolchain
+          name: "xsdk Prebuilt Toolchain (6fc92178)"
+          body: "Prebuilt powerpc-xsdk-elf GCC 15.3 + xenosworks/xsdk ($XSDK_SHA) for ubuntu-latest CI."
+          prerelease: true
+          files: ${{ env.TOOLCHAIN_ARCHIVE }}

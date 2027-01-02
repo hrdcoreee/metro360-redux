@@ -1,0 +1,161 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  XSDK_SHA: 6fc921789543ca47eb869419dfef9fac35912999
+  TOOLCHAIN_ARCHIVE: xsdk-toolchain-6fc92178-linux-x64.tar.zst
+
+jobs:
+  build-xbox360:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential bison flex texinfo \
+            libgmp-dev libmpfr-dev libmpc-dev \
+            curl xz-utils patch python3 cmake ninja-build git zstd glslang-tools
+
+      - name: Restore cached xsdk toolchain
+        id: cache-xsdk
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/xsdk-gcc
+            ~/xsdk
+          key: xsdk-toolchain-${{ env.XSDK_SHA }}-linux-x64
+
+      - name: Fetch prebuilt toolchain release (if cache miss)
+        if: steps.cache-xsdk.outputs.cache-hit != 'true'
+        id: fetch-xsdk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download xsdk-toolchain -p "$TOOLCHAIN_ARCHIVE" -D /tmp 2>/dev/null; then
+            zstd -d -c "/tmp/$TOOLCHAIN_ARCHIVE" | tar -C "$HOME" -xf -
+            rm -f "/tmp/$TOOLCHAIN_ARCHIVE"
+            echo "fetched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "fetched=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build xsdk toolchain from source (fallback if no release asset)
+        if: steps.cache-xsdk.outputs.cache-hit != 'true' && steps.fetch-xsdk.outputs.fetched != 'true'
+        run: |
+          git clone https://github.com/xenosworks/xsdk.git "$HOME/xsdk"
+          git -C "$HOME/xsdk" checkout "$XSDK_SHA"
+          PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" \
+            bash "$HOME/xsdk/tools/toolchain/build.sh"
+          rm -rf "$HOME/xsdk-gcc-work"
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+          make -C "$HOME/xsdk" -j"$(nproc)" \
+            build/libxsdk.a \
+            build/libxsdk_plugin.a \
+            build/host/libxsc.so
+
+      - name: Build plugin (metro360-redux.xex)
+        run: |
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+          cmake -S plugin -B build/plugin -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" \
+            -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc"
+          cmake --build build/plugin
+
+      - name: Build on-console editor (MetroLayoutEditor.xex)
+        run: |
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+          cmake -S editor_app -B build/editor -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" \
+            -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc"
+          cmake --build build/editor
+
+      - name: Package clean Xbox 360 ZIP
+        run: |
+          python3 scripts/package_xbox.py \
+            --plugin build/plugin/metro360-redux.xex \
+            --editor build/editor/MetroLayoutEditor.xex \
+            --out dist/metro360-redux-xbox360.zip
+
+      - name: Upload Xbox 360 package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: metro360-redux-xbox360
+          path: dist/metro360-redux-xbox360.zip
+
+  build-studio:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish Metro360 Studio (Windows x64)
+        run: |
+          dotnet publish studio/Metro360Studio.csproj -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:DebugType=none \
+            -o studio/dist/win-x64
+          mkdir -p dist
+          (cd studio/dist/win-x64 && zip -9 -r "$GITHUB_WORKSPACE/dist/Metro360Studio-win-x64.zip" .)
+
+      - name: Publish Metro360 Studio (Linux x64)
+        run: |
+          dotnet publish studio/Metro360Studio.csproj -c Release -r linux-x64 --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:DebugType=none \
+            -o studio/dist/linux-x64
+          mkdir -p dist
+          (cd studio/dist/linux-x64 && zip -9 -r "$GITHUB_WORKSPACE/dist/Metro360Studio-linux-x64.zip" .)
+
+      - name: Upload Studio artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: metro360-studio
+          path: |
+            dist/Metro360Studio-win-x64.zip
+            dist/Metro360Studio-linux-x64.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-xbox360, build-studio]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-artifacts
+          sha256sum *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-artifacts/*.zip
+            release-artifacts/SHA256SUMS.txt

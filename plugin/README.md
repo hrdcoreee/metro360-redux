@@ -14,13 +14,16 @@ See **[FEATURES.md](../FEATURES.md)** for the full feature list.
 
 ## Build
 
-Requires a locally installed Xbox 360 XDK (`$(XEDK)` environment variable). XDK files are not included in this repository.
+Built with the open-source **[`xenosworks/xsdk`](https://github.com/xenosworks/xsdk)** toolchain (`powerpc-xsdk-elf` GCC 15.3, `-msoft-float -mno-altivec`, checked by `tools/check_plugin.py`) — **no Microsoft XDK required**.
 
-```powershell
-.\build.ps1
+```bash
+cmake -S . -B ../build/plugin -G Ninja -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake"
+cmake --build ../build/plugin
 ```
 
-Output: `Build\metro360-redux.xex`.
+Output: `../build/plugin/metro360-redux.xex` (base address `0x91440000`).
+
+GitHub Actions CI (`.github/workflows/ci.yml`) builds this automatically on `ubuntu-latest`.
 
 ## Installation
 

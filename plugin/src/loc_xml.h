@@ -1,16 +1,15 @@
 #pragma once
 
-#include <xtl.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
 #include "kernel_ext.h"
+#include "nt_io.h"
 
 namespace metro360 {
 
-static const DWORD kLangRussian = 0x0Cu;  // XC_LANGUAGE_RUSSIAN
+static const uint32_t kLangRussian = 0x0Cu;  // XC_LANGUAGE_RUSSIAN
 
-inline DWORD GetConsoleLanguageCode() {
+inline uint32_t GetConsoleLanguageCode() {
     return XGetLanguage();
 }
 
@@ -63,19 +62,18 @@ static const LocPair kManifestStrings[] = {
 };
 
 inline bool TranslateManifestXml(const char* src_path, const char* dst_path, bool to_russian) {
-    HANDLE hIn = CreateFileA(src_path, GENERIC_READ, FILE_SHARE_READ, NULL,
-                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hIn == INVALID_HANDLE_VALUE) return false;
-    DWORD sz = GetFileSize(hIn, NULL);
-    if (sz == 0 || sz == static_cast<DWORD>(-1) || sz > 262144u) {
-        CloseHandle(hIn);
+    HANDLE hIn = NtOpenRead(src_path);
+    if (!hIn) return false;
+    uint32_t sz = 0;
+    if (!NtGetFileSize(hIn, &sz) || sz == 0 || sz > 262144u) {
+        NtClose(hIn);
         return false;
     }
     char* src = static_cast<char*>(SysAlloc(sz + 1));
-    if (!src) { CloseHandle(hIn); return false; }
-    DWORD got = 0;
-    bool rok = ReadFile(hIn, src, sz, &got, NULL) && got == sz;
-    CloseHandle(hIn);
+    if (!src) { NtClose(hIn); return false; }
+    uint32_t got = 0;
+    bool rok = NtReadBytes(hIn, src, sz, &got) && got == sz;
+    NtClose(hIn);
     if (!rok) { SysFree(src); return false; }
     src[sz] = '\0';
 
@@ -87,13 +85,12 @@ inline bool TranslateManifestXml(const char* src_path, const char* dst_path, boo
     size_t di = 0;
     const char* p = src;
     while (*p && di + 2 < out_cap) {
-        // Only translate exact text between '>' and '<'
         if (*p == '>') {
             dst[di++] = *p++;
             const char* txt_end = strchr(p, '<');
             if (!txt_end) continue;
             size_t tlen = static_cast<size_t>(txt_end - p);
-            const char* rep = NULL;
+            const char* rep = 0;
             if (tlen > 0 && tlen < 96) {
                 for (size_t i = 0; i < num_pairs; ++i) {
                     const char* from = to_russian ? kManifestStrings[i].en : kManifestStrings[i].ru;
@@ -124,19 +121,9 @@ inline bool TranslateManifestXml(const char* src_path, const char* dst_path, boo
     dst[di] = '\0';
     SysFree(src);
 
-    char tmp[180];
-    _snprintf(tmp, sizeof(tmp) - 1, "%s.tmp", dst_path);
-    tmp[sizeof(tmp) - 1] = '\0';
-    HANDLE hOut = CreateFileA(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hOut == INVALID_HANDLE_VALUE) { SysFree(dst); return false; }
-    DWORD wrote = 0;
-    bool wok = WriteFile(hOut, dst, static_cast<DWORD>(di), &wrote, NULL) && wrote == static_cast<DWORD>(di);
-    if (wok) FlushFileBuffers(hOut);
-    CloseHandle(hOut);
+    bool wok = NtWriteAtomic(dst_path, dst, static_cast<uint32_t>(di));
     SysFree(dst);
-    if (!wok) { DeleteFileA(tmp); return false; }
-    DeleteFileA(dst_path);
-    return MoveFileA(tmp, dst_path) != 0;
+    return wok;
 }
 
 }  // namespace metro360

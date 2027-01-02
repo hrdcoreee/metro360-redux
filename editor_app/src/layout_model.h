@@ -1,15 +1,16 @@
 #pragma once
 
-#include <xtl.h>
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 enum {
-    kMaxChannels     = 8,
-    kMaxSlots        = 12,
-    kMaxTemplates    = 6,
-    kMaxIcons        = 68,
-    kMaxActions      = 23,
-    kMaxPresets      = 28,
+    kMaxChannels      = 8,
+    kMaxSlots         = 12,
+    kMaxTemplates     = 6,
+    kMaxIcons         = 68,
+    kMaxActions       = 23,
+    kMaxPresets       = 28,
     kMaxXexEntries    = 128,
     kMaxLibraryItems  = 128,
     kMaxBrowseEntries = 128,
@@ -115,56 +116,56 @@ struct LibraryEntry {
 
 struct AccentPreset {
     const char* hex;
-    ULONG       rgb;
+    uint32_t    rgb;
     const char* name_ru;
     const char* name_en;
 };
 
 struct AccentPalette {
-    DWORD tile_top;
-    DWORD tile_bot;
-    DWORD hero;
-    DWORD focus_top;
-    DWORD focus_mid;
-    DWORD focus_bot;
-    DWORD sheen;
-    DWORD badge;
-    DWORD peek_top;
-    DWORD peek_bot;
-    DWORD card_bg_top;
-    DWORD card_bg_bot;
+    uint32_t tile_top;
+    uint32_t tile_bot;
+    uint32_t hero;
+    uint32_t focus_top;
+    uint32_t focus_mid;
+    uint32_t focus_bot;
+    uint32_t sheen;
+    uint32_t badge;
+    uint32_t peek_top;
+    uint32_t peek_bot;
+    uint32_t card_bg_top;
+    uint32_t card_bg_bot;
 };
 
-bool               IsConsoleRussian();
-const char*        LocStr(const char* ru, const char* en);
-const TemplateDef* GetTemplates(int* out_count);
-const TemplateDef* FindTemplate(const char* uri_or_key);
-const IconDef*     GetIcons(int* out_count);
-const char*        GlyphForSlot(const DashSlot* slot);
+bool                IsConsoleRussian();
+const char*         LocStr(const char* ru, const char* en);
+const TemplateDef*  GetTemplates(int* out_count);
+const TemplateDef*  FindTemplate(const char* uri_or_key);
+const IconDef*      GetIcons(int* out_count);
+const char*         GlyphForSlot(const DashSlot* slot);
 const ActionPreset* GetActions(int* out_count);
-const char*        ResolveDisplayText(const char* raw);
+const char*         ResolveDisplayText(const char* raw);
 
 const AccentPreset* GetAccentPresets(int* out_count);
-ULONG              LoadAccentColor();
-bool               SaveAccentColor(ULONG rgb);
-void               FormatAccentHex(ULONG rgb, char out[7]);
-void               ComputeAccentPalette(ULONG base_rgb, AccentPalette* out);
+uint32_t            LoadAccentColor();
+bool                SaveAccentColor(uint32_t rgb);
+void                FormatAccentHex(uint32_t rgb, char out[7]);
+void                ComputeAccentPalette(uint32_t base_rgb, AccentPalette* out);
 
 void InitDefaultSlot(DashSlot* slot, const ActionPreset* action);
 void InitDefaultManifest(DashManifest* m, const char* home_template);
 
-bool LoadFileToBuffer(const char* path, char** out_buf, DWORD* out_size);
-bool WriteFileAtomic(const char* path, const void* data, DWORD size);
+bool LoadFileToBuffer(const char* path, char** out_buf, uint32_t* out_size);
+bool WriteFileAtomic(const char* path, const void* data, uint32_t size);
 
 bool ParseDashHomeXml(const char* xml, DashManifest* out_manifest);
-bool BuildDashHomeXml(const DashManifest* m, char* out_buf, size_t out_cap, DWORD* out_len);
+bool BuildDashHomeXml(const DashManifest* m, char* out_buf, size_t out_cap, uint32_t* out_len);
 bool RebuildLayoutsManifest(const PresetInfo* presets, int preset_count);
 
 int  ScanPresets(PresetInfo* out_list, int max_count);
 bool SavePresetWithPreview(const char* id, const char* title, const DashManifest* m, bool also_active);
 int  ScanHddXexFiles(XexEntry* out_list, int max_count);
 
-bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path, ULONG accent_rgb);
+bool RenderPresetPreviewJpeg(const DashManifest* m, const char* title, const char* out_path, uint32_t accent_rgb);
 void SanitizeId(const char* in, char* out, size_t out_cap);
 
 int  LoadLibraryJson(LibraryEntry* out_items, int max_count);

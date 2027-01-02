@@ -1,25 +1,23 @@
 #pragma once
 
-#include <xtl.h>
-#include <stdio.h>
-#include <string.h>
-#include <wchar.h>
-#include <math.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "kernel_ext.h"
+#include "nt_io.h"
 
 namespace metro360 {
 
-static const ULONG kDefaultAccentRgb = 0x107C10u;  // Classic Xbox Green
-static const char* kAccentConfigPath = "metro360:\\accent.txt";
+static const uint32_t kDefaultAccentRgb = 0x107C10u;  // Classic Xbox Green
+static const char* const kAccentConfigPath = "metro360:\\accent.txt";
 
-// Live accent state shared across dash.xex, xam.xex, and sync server threads.
-// Defined once in main.cpp so all translation units share the exact same state.
-extern volatile ULONG g_accent_rgb;
-extern volatile LONG  g_accent_enabled;
-extern volatile float g_accent_target_h;
-extern volatile float g_accent_s_scale;
-extern volatile float g_accent_v_scale;
+// Live integer-only accent state (zero FPU/VMX in DPC/plugin context).
+extern volatile uint32_t g_accent_rgb;
+extern volatile int32_t  g_accent_enabled;
+extern volatile int32_t  g_accent_target_h10;  // 0..3600 (tenths of a degree)
+extern volatile int32_t  g_accent_s_scale10;   // Q10 (1024 = 1.0)
+extern volatile int32_t  g_accent_v_scale10;   // Q10 (1024 = 1.0)
 
-static inline float AccentClampF(float v, float lo, float hi) {
+static inline int32_t AccentClampI(int32_t v, int32_t lo, int32_t hi) {
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
@@ -32,16 +30,16 @@ static inline int HexDigitVal(char c) {
     return -1;
 }
 
-inline bool ParseHexRgb(const char* s, ULONG* out_rgb) {
+inline bool ParseHexRgb(const char* s, uint32_t* out_rgb) {
     if (!s || !out_rgb) return false;
     while (*s == ' ' || *s == '\t') ++s;
     if (*s == '#') ++s;
 
-    ULONG val = 0;
+    uint32_t val = 0;
     for (int i = 0; i < 6; ++i) {
         int d = HexDigitVal(s[i]);
         if (d < 0) return false;
-        val = (val << 4) | static_cast<ULONG>(d);
+        val = (val << 4) | static_cast<uint32_t>(d);
     }
     const char tail = s[6];
     if (tail != '\0' && tail != '\r' && tail != '\n' && tail != ' ' && tail != '\t' && tail != '|') {
@@ -51,7 +49,7 @@ inline bool ParseHexRgb(const char* s, ULONG* out_rgb) {
     return true;
 }
 
-inline void FormatHexRgb(ULONG rgb, char out[7]) {
+inline void FormatHexRgb(uint32_t rgb, char out[7]) {
     static const char kHex[] = "0123456789ABCDEF";
     rgb &= 0xFFFFFFu;
     out[0] = kHex[(rgb >> 20) & 0xF];
@@ -63,227 +61,204 @@ inline void FormatHexRgb(ULONG rgb, char out[7]) {
     out[6] = '\0';
 }
 
-static inline void RgbToHsv(float r, float g, float b, float* out_h, float* out_s, float* out_v) {
-    float cmax = r;
+static inline void RgbToHsvInt(int32_t r, int32_t g, int32_t b, int32_t* out_h10, int32_t* out_s10, int32_t* out_v10) {
+    int32_t cmax = r;
     if (g > cmax) cmax = g;
     if (b > cmax) cmax = b;
-    float cmin = r;
+    int32_t cmin = r;
     if (g < cmin) cmin = g;
     if (b < cmin) cmin = b;
-    float delta = cmax - cmin;
+    int32_t delta = cmax - cmin;
 
-    float h = 0.0f;
-    if (delta > 0.0001f) {
+    int32_t h10 = 0;
+    if (delta > 0) {
         if (cmax == r) {
-            h = 60.0f * fmodf((g - b) / delta, 6.0f);
-            if (h < 0.0f) h += 360.0f;
+            h10 = (600 * (g - b)) / delta;
+            if (h10 < 0) h10 += 3600;
         } else if (cmax == g) {
-            h = 60.0f * (((b - r) / delta) + 2.0f);
+            h10 = 1200 + (600 * (b - r)) / delta;
         } else {
-            h = 60.0f * (((r - g) / delta) + 4.0f);
+            h10 = 2400 + (600 * (r - g)) / delta;
         }
+        while (h10 < 0) h10 += 3600;
+        while (h10 >= 3600) h10 -= 3600;
     }
-    *out_h = h;
-    *out_s = (cmax > 0.0001f) ? (delta / cmax) : 0.0f;
-    *out_v = cmax;
+    *out_h10 = h10;
+    *out_s10 = (cmax > 0) ? ((delta * 1024) / cmax) : 0;
+    *out_v10 = (cmax * 1024) / 255;
 }
 
-static inline void HsvToRgb(float h, float s, float v, float* out_r, float* out_g, float* out_b) {
-    while (h < 0.0f) h += 360.0f;
-    while (h >= 360.0f) h -= 360.0f;
-    float c = v * s;
-    float x = c * (1.0f - fabsf(fmodf(h / 60.0f, 2.0f) - 1.0f));
-    float m = v - c;
-    float r = 0.0f, g = 0.0f, b = 0.0f;
-    if (h < 60.0f)       { r = c; g = x; b = 0; }
-    else if (h < 120.0f) { r = x; g = c; b = 0; }
-    else if (h < 180.0f) { r = 0; g = c; b = x; }
-    else if (h < 240.0f) { r = 0; g = x; b = c; }
-    else if (h < 300.0f) { r = x; g = 0; b = c; }
+static inline void HsvToRgbInt(int32_t h10, int32_t s10, int32_t v10, int32_t* out_r, int32_t* out_g, int32_t* out_b) {
+    while (h10 < 0) h10 += 3600;
+    while (h10 >= 3600) h10 -= 3600;
+    int32_t c = (v10 * s10) >> 10;
+    int32_t mod1200 = h10 % 1200;
+    int32_t diff = mod1200 - 600;
+    if (diff < 0) diff = -diff;
+    int32_t x = (c * (600 - diff)) / 600;
+    int32_t m = v10 - c;
+    int32_t r = 0, g = 0, b = 0;
+    if (h10 < 600)       { r = c; g = x; b = 0; }
+    else if (h10 < 1200) { r = x; g = c; b = 0; }
+    else if (h10 < 1800) { r = 0; g = c; b = x; }
+    else if (h10 < 2400) { r = 0; g = x; b = c; }
+    else if (h10 < 3000) { r = x; g = 0; b = c; }
     else                 { r = c; g = 0; b = x; }
-    *out_r = r + m;
-    *out_g = g + m;
-    *out_b = b + m;
+    *out_r = AccentClampI(((r + m) * 255 + 512) >> 10, 0, 255);
+    *out_g = AccentClampI(((g + m) * 255 + 512) >> 10, 0, 255);
+    *out_b = AccentClampI(((b + m) * 255 + 512) >> 10, 0, 255);
 }
 
-inline void ApplyAccentRgbInMemory(ULONG rgb) {
+inline void ApplyAccentRgbInMemory(uint32_t rgb) {
     rgb &= 0xFFFFFFu;
     if (rgb == kDefaultAccentRgb) {
-        g_accent_enabled = 0;
-        g_accent_rgb = kDefaultAccentRgb;
-        g_accent_target_h = 120.0f;
-        g_accent_s_scale = 1.0f;
-        g_accent_v_scale = 1.0f;
+        g_accent_enabled    = 0;
+        g_accent_rgb        = kDefaultAccentRgb;
+        g_accent_target_h10 = 1200;
+        g_accent_s_scale10  = 1024;
+        g_accent_v_scale10  = 1024;
         return;
     }
 
-    float r = static_cast<float>((rgb >> 16) & 0xFF) / 255.0f;
-    float g = static_cast<float>((rgb >> 8)  & 0xFF) / 255.0f;
-    float b = static_cast<float>( rgb        & 0xFF) / 255.0f;
-    float th = 0.0f, ts = 0.0f, tv = 0.0f;
-    RgbToHsv(r, g, b, &th, &ts, &tv);
+    int32_t r = static_cast<int32_t>((rgb >> 16) & 0xFFu);
+    int32_t g = static_cast<int32_t>((rgb >> 8)  & 0xFFu);
+    int32_t b = static_cast<int32_t>( rgb        & 0xFFu);
+    int32_t th10 = 0, ts10 = 0, tv10 = 0;
+    RgbToHsvInt(r, g, b, &th10, &ts10, &tv10);
 
-    g_accent_target_h = th;
-    g_accent_s_scale  = AccentClampF(ts / 0.87f, 0.0f, 1.15f);
-    g_accent_v_scale  = AccentClampF(tv / 0.52f, 0.58f, 1.42f);
-    g_accent_rgb      = rgb;
-    g_accent_enabled  = 1;
+    g_accent_target_h10 = th10;
+    g_accent_s_scale10  = AccentClampI((ts10 * 1024) / 891, 0, 1178);    // /0.87, max 1.15
+    g_accent_v_scale10  = AccentClampI((tv10 * 1024) / 532, 594, 1454);  // /0.52, [0.58..1.42]
+    g_accent_rgb        = rgb;
+    g_accent_enabled    = 1;
 }
 
-inline ULONG GetAccentRgb() {
-    return static_cast<ULONG>(g_accent_rgb) & 0xFFFFFFu;
+inline uint32_t GetAccentRgb() {
+    return static_cast<uint32_t>(g_accent_rgb) & 0xFFFFFFu;
 }
 
 inline bool LoadAccentFromDisk(const char* path = kAccentConfigPath) {
     if (!path) return false;
-    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) {
+    HANDLE h = NtOpenRead(path);
+    if (!h) {
         ApplyAccentRgbInMemory(kDefaultAccentRgb);
         return false;
     }
     char buf[32];
-    DWORD got = 0;
+    uint32_t got = 0;
     bool ok = false;
-    if (ReadFile(h, buf, sizeof(buf) - 1, &got, NULL) && got >= 6) {
+    if (NtReadBytes(h, buf, sizeof(buf) - 1, &got) && got >= 6) {
         buf[got] = '\0';
-        ULONG rgb = kDefaultAccentRgb;
+        uint32_t rgb = kDefaultAccentRgb;
         if (ParseHexRgb(buf, &rgb)) {
             ApplyAccentRgbInMemory(rgb);
             ok = true;
         }
     }
-    CloseHandle(h);
+    NtClose(h);
     if (!ok) {
         ApplyAccentRgbInMemory(kDefaultAccentRgb);
     }
     return ok;
 }
 
-inline bool SaveAccentToDisk(ULONG rgb, const char* path = kAccentConfigPath) {
+inline bool SaveAccentToDisk(uint32_t rgb, const char* path = kAccentConfigPath) {
     if (!path) return false;
     rgb &= 0xFFFFFFu;
     char hex[7];
     FormatHexRgb(rgb, hex);
-
-    char tmp_path[180];
-    _snprintf(tmp_path, sizeof(tmp_path) - 1, "%s.tmp", path);
-    tmp_path[sizeof(tmp_path) - 1] = '\0';
-
-    HANDLE h = CreateFileA(tmp_path, GENERIC_WRITE, 0, NULL,
-                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return false;
-
-    DWORD wrote = 0;
-    bool ok = WriteFile(h, hex, 6, &wrote, NULL) && (wrote == 6);
-    if (ok) FlushFileBuffers(h);
-    CloseHandle(h);
-
-    if (!ok) {
-        DeleteFileA(tmp_path);
-        return false;
-    }
-    DeleteFileA(path);
-    if (!MoveFileA(tmp_path, path)) {
-        DeleteFileA(tmp_path);
-        return false;
-    }
+    if (!NtWriteAtomic(path, hex, 6)) return false;
     ApplyAccentRgbInMemory(rgb);
     return true;
 }
 
-// Fast HSV hue-shift remap for Xbox Metro green -> user accent color.
-// Preserves original alpha and smoothly feathers hue edges [74..84] and [150..160].
-inline DWORD RemapAccentArgb(DWORD argb) {
+// Fast integer HSV hue-shift remap for Xbox Metro green -> user accent color.
+// Preserves alpha and smoothly feathers hue edges [74..84] and [150..160].
+inline uint32_t RemapAccentArgb(uint32_t argb) {
     if (!g_accent_enabled) return argb;
 
-    const int a = static_cast<int>((argb >> 24) & 0xFFu);
-    const int r = static_cast<int>((argb >> 16) & 0xFFu);
-    const int g = static_cast<int>((argb >> 8)  & 0xFFu);
-    const int b = static_cast<int>( argb        & 0xFFu);
+    const int32_t a = static_cast<int32_t>((argb >> 24) & 0xFFu);
+    const int32_t r = static_cast<int32_t>((argb >> 16) & 0xFFu);
+    const int32_t g = static_cast<int32_t>((argb >> 8)  & 0xFFu);
+    const int32_t b = static_cast<int32_t>( argb        & 0xFFu);
 
-    // Fast integer reject: skips neutral grays, white, black, red, blue, purple, etc.
-    int cmax = r;
+    int32_t cmax = r;
     if (g > cmax) cmax = g;
     if (b > cmax) cmax = b;
-    int cmin = r;
+    int32_t cmin = r;
     if (g < cmin) cmin = g;
     if (b < cmin) cmin = b;
-    const int delta = cmax - cmin;
+    const int32_t delta = cmax - cmin;
     if (delta < 16 || cmax < 24 || delta * 4 < cmax || b >= g) {
         return argb;
     }
 
-    float h = 0.0f;
+    int32_t h10 = 0;
     if (cmax == r) {
-        h = 60.0f * fmodf(static_cast<float>(g - b) / static_cast<float>(delta), 6.0f);
-        if (h < 0.0f) h += 360.0f;
+        h10 = (600 * (g - b)) / delta;
+        if (h10 < 0) h10 += 3600;
     } else if (cmax == g) {
-        h = 60.0f * ((static_cast<float>(b - r) / static_cast<float>(delta)) + 2.0f);
+        h10 = 1200 + (600 * (b - r)) / delta;
     } else {
-        h = 60.0f * ((static_cast<float>(r - g) / static_cast<float>(delta)) + 4.0f);
+        h10 = 2400 + (600 * (r - g)) / delta;
     }
 
-    if (h < 74.0f || h > 160.0f) {
+    if (h10 < 740 || h10 > 1600) {
         return argb;
     }
 
-    float w = 1.0f;
-    if (h < 84.0f) {
-        w = (h - 74.0f) * 0.1f;
-    } else if (h > 150.0f) {
-        w = (160.0f - h) * 0.1f;
+    int32_t w = 100;
+    if (h10 < 840) {
+        w = h10 - 740;
+    } else if (h10 > 1500) {
+        w = 1600 - h10;
     }
 
-    const float s = static_cast<float>(delta) / static_cast<float>(cmax);
-    const float v = static_cast<float>(cmax) / 255.0f;
+    const int32_t s10 = (delta * 1024) / cmax;
+    const int32_t v10 = (cmax * 1024) / 255;
 
-    float new_h = g_accent_target_h + (h - 118.0f) * 0.35f;
-    float new_s = AccentClampF(s * g_accent_s_scale, 0.0f, 1.0f);
-    float new_v = AccentClampF(v * g_accent_v_scale, 0.0f, 1.0f);
+    int32_t new_h10 = g_accent_target_h10 + ((h10 - 1180) * 35) / 100;
+    int32_t new_s10 = AccentClampI((s10 * g_accent_s_scale10) >> 10, 0, 1024);
+    int32_t new_v10 = AccentClampI((v10 * g_accent_v_scale10) >> 10, 0, 1024);
 
-    float nr = 0.0f, ng = 0.0f, nb = 0.0f;
-    HsvToRgb(new_h, new_s, new_v, &nr, &ng, &nb);
+    int32_t nr = 0, ng = 0, nb = 0;
+    HsvToRgbInt(new_h10, new_s10, new_v10, &nr, &ng, &nb);
 
-    const float fr = static_cast<float>(r) / 255.0f;
-    const float fg = static_cast<float>(g) / 255.0f;
-    const float fb = static_cast<float>(b) / 255.0f;
+    int32_t out_r = (r * (100 - w) + nr * w + 50) / 100;
+    int32_t out_g = (g * (100 - w) + ng * w + 50) / 100;
+    int32_t out_b = (b * (100 - w) + nb * w + 50) / 100;
+    out_r = AccentClampI(out_r, 0, 255);
+    out_g = AccentClampI(out_g, 0, 255);
+    out_b = AccentClampI(out_b, 0, 255);
 
-    int out_r = static_cast<int>((fr + (nr - fr) * w) * 255.0f + 0.5f);
-    int out_g = static_cast<int>((fg + (ng - fg) * w) * 255.0f + 0.5f);
-    int out_b = static_cast<int>((fb + (nb - fb) * w) * 255.0f + 0.5f);
-    if (out_r < 0) out_r = 0; else if (out_r > 255) out_r = 255;
-    if (out_g < 0) out_g = 0; else if (out_g > 255) out_g = 255;
-    if (out_b < 0) out_b = 0; else if (out_b > 255) out_b = 255;
-
-    return (static_cast<DWORD>(a) << 24) |
-           (static_cast<DWORD>(out_r) << 16) |
-           (static_cast<DWORD>(out_g) << 8) |
-            static_cast<DWORD>(out_b);
+    return (static_cast<uint32_t>(a) << 24) |
+           (static_cast<uint32_t>(out_r) << 16) |
+           (static_cast<uint32_t>(out_g) << 8) |
+            static_cast<uint32_t>(out_b);
 }
 
-static inline bool AccentStartsWithW(LPCWSTR s, LPCWSTR prefix) {
+static inline bool AccentStartsWithW(const XWCHAR* s, const XWCHAR* prefix) {
     if (!s || !prefix) return false;
     while (*prefix) {
-        wchar_t a = *s++;
-        wchar_t b = *prefix++;
-        if (a >= L'A' && a <= L'Z') a = static_cast<wchar_t>(a - L'A' + L'a');
-        if (b >= L'A' && b <= L'Z') b = static_cast<wchar_t>(b - L'A' + L'a');
+        XWCHAR a = *s++;
+        XWCHAR b = *prefix++;
+        if (a >= u'A' && a <= u'Z') a = static_cast<XWCHAR>(a - u'A' + u'a');
+        if (b >= u'A' && b <= u'Z') b = static_cast<XWCHAR>(b - u'A' + u'a');
         if (a != b) return false;
     }
     return true;
 }
 
-static inline bool AccentContainsW(LPCWSTR haystack, LPCWSTR needle) {
+static inline bool AccentContainsW(const XWCHAR* haystack, const XWCHAR* needle) {
     if (!haystack || !needle) return false;
-    const size_t nlen = wcslen(needle);
-    for (LPCWSTR p = haystack; *p; ++p) {
+    const size_t nlen = XWcsLen(needle);
+    for (const XWCHAR* p = haystack; *p; ++p) {
         size_t i = 0;
         for (; i < nlen && p[i]; ++i) {
-            wchar_t a = p[i];
-            wchar_t b = needle[i];
-            if (a >= L'A' && a <= L'Z') a = static_cast<wchar_t>(a - L'A' + L'a');
-            if (b >= L'A' && b <= L'Z') b = static_cast<wchar_t>(b - L'A' + L'a');
+            XWCHAR a = p[i];
+            XWCHAR b = needle[i];
+            if (a >= u'A' && a <= u'Z') a = static_cast<XWCHAR>(a - u'A' + u'a');
+            if (b >= u'A' && b <= u'Z') b = static_cast<XWCHAR>(b - u'A' + u'a');
             if (a != b) break;
         }
         if (i == nlen) return true;
@@ -292,39 +267,39 @@ static inline bool AccentContainsW(LPCWSTR haystack, LPCWSTR needle) {
 }
 
 // Strictly allow only built-in system UI PNGs — never tint game covers, gamerpics, avatars, or user previews.
-inline bool IsSystemUiPngUri(LPCWSTR uri) {
-    if (!uri || !MmIsAddressValid(const_cast<LPWSTR>(uri))) return false;
+inline bool IsSystemUiPngUri(const XWCHAR* uri) {
+    if (!uri || !MmIsAddressValid(const_cast<XWCHAR*>(uri))) return false;
     const bool is_sys =
-        AccentStartsWithW(uri, L"common://") ||
-        AccentStartsWithW(uri, L"section://") ||
-        AccentStartsWithW(uri, L"memory://") ||
-        AccentStartsWithW(uri, L"file://flash:");
+        AccentStartsWithW(uri, reinterpret_cast<const XWCHAR*>(u"common://")) ||
+        AccentStartsWithW(uri, reinterpret_cast<const XWCHAR*>(u"section://")) ||
+        AccentStartsWithW(uri, reinterpret_cast<const XWCHAR*>(u"memory://")) ||
+        AccentStartsWithW(uri, reinterpret_cast<const XWCHAR*>(u"file://flash:"));
     if (!is_sys) return false;
 
-    if (AccentContainsW(uri, L"avatar") ||
-        AccentContainsW(uri, L"gamerpic") ||
-        AccentContainsW(uri, L"boxart") ||
-        AccentContainsW(uri, L"previews/") ||
-        AccentContainsW(uri, L"http:") ||
-        AccentContainsW(uri, L"https:") ||
-        AccentContainsW(uri, L"epix:") ||
-        AccentContainsW(uri, L"metro360:")) {
+    if (AccentContainsW(uri, reinterpret_cast<const XWCHAR*>(u"avatar")) ||
+        AccentContainsW(uri, reinterpret_cast<const XWCHAR*>(u"gamerpic")) ||
+        AccentContainsW(uri, reinterpret_cast<const XWCHAR*>(u"boxart")) ||
+        AccentContainsW(uri, reinterpret_cast<const XWCHAR*>(u"previews/")) ||
+        AccentContainsW(uri, reinterpret_cast<const XWCHAR*>(u"http:")) ||
+        AccentContainsW(uri, reinterpret_cast<const XWCHAR*>(u"https:")) ||
+        AccentContainsW(uri, reinterpret_cast<const XWCHAR*>(u"epix:")) ||
+        AccentContainsW(uri, reinterpret_cast<const XWCHAR*>(u"metro360:"))) {
         return false;
     }
     return true;
 }
 
 struct MetroLockedRect {
-    INT   Pitch;
-    void* pBits;
+    int32_t Pitch;
+    void*   pBits;
 };
 
-typedef LONG (*IxuiLockTextureRectFn)(void* dev, void* tex, UINT level, MetroLockedRect* lr, const RECT* rect, DWORD flags);
-typedef LONG (*IxuiUnlockTextureRectFn)(void* dev, void* tex, UINT level);
+typedef int32_t (*IxuiLockTextureRectFn)(void* dev, void* tex, uint32_t level, MetroLockedRect* lr, const void* rect, uint32_t flags);
+typedef int32_t (*IxuiUnlockTextureRectFn)(void* dev, void* tex, uint32_t level);
 
 // Recolors a decoded linear A8R8G8B8 system UI texture using verified retail 17559
 // IXuiDevice COM vtable slots (0x88 = LockTextureRect, 0x8C = UnlockTextureRect).
-inline void RecolorLinearPngTexture(void* xui_device, void* d3d_tex, UINT w, UINT h) {
+inline void RecolorLinearPngTexture(void* xui_device, void* d3d_tex, uint32_t w, uint32_t h) {
     if (!g_accent_enabled) return;
     if (!xui_device || !d3d_tex || w == 0 || w > 1280 || h == 0 || h > 720) return;
     if (!MmIsAddressValid(xui_device)) return;
@@ -338,14 +313,14 @@ inline void RecolorLinearPngTexture(void* xui_device, void* d3d_tex, UINT w, UIN
 
     MetroLockedRect lr;
     lr.Pitch = 0;
-    lr.pBits = NULL;
-    LONG hr = lock_fn(xui_device, d3d_tex, 0, &lr, NULL, 0);
+    lr.pBits = 0;
+    int32_t hr = lock_fn(xui_device, d3d_tex, 0, &lr, 0, 0);
     if (hr >= 0 && lr.pBits && MmIsAddressValid(lr.pBits) &&
-        lr.Pitch >= static_cast<INT>(w * 4) && lr.Pitch <= static_cast<INT>(w * 8 + 512)) {
-        BYTE* base = static_cast<BYTE*>(lr.pBits);
-        for (UINT y = 0; y < h; ++y) {
-            DWORD* row = reinterpret_cast<DWORD*>(base + y * static_cast<UINT>(lr.Pitch));
-            for (UINT x = 0; x < w; ++x) {
+        lr.Pitch >= static_cast<int32_t>(w * 4) && lr.Pitch <= static_cast<int32_t>(w * 8 + 512)) {
+        uint8_t* base = static_cast<uint8_t*>(lr.pBits);
+        for (uint32_t y = 0; y < h; ++y) {
+            uint32_t* row = reinterpret_cast<uint32_t*>(base + y * static_cast<uint32_t>(lr.Pitch));
+            for (uint32_t x = 0; x < w; ++x) {
                 row[x] = RemapAccentArgb(row[x]);
             }
         }

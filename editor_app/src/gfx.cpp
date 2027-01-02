@@ -1,19 +1,48 @@
 #include "gfx.h"
 #include "kernel_mount.h"
+#include "MetroLayoutEditor_shaders.h"
 
-#include <d3dx9math.h>
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-static void SetIdentityXForm(HXUIDC dc, float tx, float ty) {
-    D3DXMATRIX m;
-    D3DXMatrixIdentity(&m);
-    m._41 = tx;
-    m._42 = ty;
-    XuiRenderSetTransform(dc, &m);
-}
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#include "stb_image.h"
 
-static WCHAR CodepointForGlyph(const char* name) {
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
+
+namespace {
+
+const uint32_t kMaxVertsPerFrame = 24576;
+const uint32_t kVertFloats       = 8;  // x, y, u, v, r, g, b, a
+const uint32_t kVertStrideBytes  = kVertFloats * sizeof(float);
+const uint32_t kVboBytes         = kMaxVertsPerFrame * kVertStrideBytes;
+const int      kAtlasW           = 1024;
+const int      kAtlasH           = 512;
+
+static float g_staging_verts[kMaxVertsPerFrame * kVertFloats];
+
+static const XsdkVertexElement kUiLayout[] = {
+    { XSDK_USAGE_POSITION, 0, XSDK_VERTEX_FLOAT2, 0,  0, { 0, 0, 0, 0 }, false },
+    { XSDK_USAGE_COLOR,    0, XSDK_VERTEX_FLOAT4, 0, 16, { 0, 0, 0, 0 }, false },
+    { XSDK_USAGE_TEXCOORD, 0, XSDK_VERTEX_FLOAT2, 0,  8, { 0, 0, 0, 0 }, false },
+};
+
+static const uint32_t kIconCodepoints[] = {
+    0xE18A, // filled circle for Xbox face buttons
+    0xE26E, 0xE564, 0xE416, 0xE19A, 0xE464, 0xEA08, 0xE29E, 0xE3DA,
+    0xE6D6, 0xE3B4, 0xE4EA, 0xE288, 0xE4DA, 0xE3D0, 0xE340, 0xE2CA,
+    0xE4C4, 0xE68E, 0xE058, 0xE5D4, 0xE30C, 0xE754, 0xE46A, 0xE2FA,
+    0xE40C, 0xE3D4, 0xE4F6, 0xE3E2, 0xE168, 0xE2F0, 0xE3E8, 0xE4E0,
+    0xE276, 0xE9B2, 0xE560, 0xE6A2, 0xE3DE, 0xE272, 0xE434, 0xE094,
+    0xE256, 0xE182,
+};
+
+static uint16_t CodepointForGlyph(const char* name) {
     if (!name) return 0xE464;
     if (strcmp(name, "gamepad") == 0) return 0xE26E;
     if (strcmp(name, "disc")    == 0) return 0xE564;
@@ -60,126 +89,428 @@ static WCHAR CodepointForGlyph(const char* name) {
     return 0xE464;
 }
 
-bool GfxContext::Init() {
-    memset(this, 0, sizeof(*this));
+static uint32_t NextUtf8(const char** p) {
+    const unsigned char* s = reinterpret_cast<const unsigned char*>(*p);
+    if (!*s) return 0;
+    uint32_t cp = '?';
+    if (s[0] < 0x80u) {
+        cp = s[0];
+        *p += 1;
+    } else if ((s[0] & 0xE0u) == 0xC0u && (s[1] & 0xC0u) == 0x80u) {
+        cp = ((s[0] & 0x1Fu) << 6) | (s[1] & 0x3Fu);
+        *p += 2;
+    } else if ((s[0] & 0xF0u) == 0xE0u && (s[1] & 0xC0u) == 0x80u && (s[2] & 0xC0u) == 0x80u) {
+        cp = ((s[0] & 0x0Fu) << 12) | ((s[1] & 0x3Fu) << 6) | (s[2] & 0x3Fu);
+        *p += 3;
+    } else if ((s[0] & 0xF8u) == 0xF0u && (s[1] & 0xC0u) == 0x80u && (s[2] & 0xC0u) == 0x80u && (s[3] & 0xC0u) == 0x80u) {
+        cp = ((s[0] & 0x07u) << 18) | ((s[1] & 0x3Fu) << 12) | ((s[2] & 0x3Fu) << 6) | (s[3] & 0x3Fu);
+        *p += 4;
+    } else {
+        *p += 1;
+    }
+    return cp;
+}
 
-    d3d = Direct3DCreate9(D3D_SDK_VERSION);
-    if (!d3d) {
-        EditorLog("Direct3DCreate9 failed");
+static const AtlasGlyph* FindGlyph(const FontAtlas* atlas, uint32_t cp) {
+    if (!atlas || !atlas->ready || !atlas->glyphs) return 0;
+    for (int i = 0; i < atlas->glyph_count; ++i) {
+        if (atlas->glyphs[i].codepoint == cp) return &atlas->glyphs[i];
+    }
+    return 0;
+}
+
+static uint8_t* ReadWholeFile(const char* path, size_t* out_size) {
+    *out_size = 0;
+    FILE* fp = fopen(path, "rb");
+    if (!fp) return 0;
+    fseek(fp, 0, SEEK_END);
+    long sz = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (sz <= 0 || sz > 4 * 1024 * 1024) {
+        fclose(fp);
+        return 0;
+    }
+    uint8_t* buf = static_cast<uint8_t*>(malloc(static_cast<size_t>(sz)));
+    if (!buf) {
+        fclose(fp);
+        return 0;
+    }
+    size_t got = fread(buf, 1, static_cast<size_t>(sz), fp);
+    fclose(fp);
+    if (got != static_cast<size_t>(sz)) {
+        free(buf);
+        return 0;
+    }
+    *out_size = static_cast<size_t>(sz);
+    return buf;
+}
+
+static bool BakeAtlas(FontAtlas* out, const char* ttf_path, float pixel_height, const uint32_t* cps, int cp_count) {
+    memset(out, 0, sizeof(*out));
+    size_t fsz = 0;
+    uint8_t* ttf = ReadWholeFile(ttf_path, &fsz);
+    if (!ttf) {
+        EditorLog("Font file missing: %s", ttf_path);
         return false;
     }
 
-    ZeroMemory(&d3dpp, sizeof(d3dpp));
-    d3dpp.BackBufferWidth        = 1280;
-    d3dpp.BackBufferHeight       = 720;
-    d3dpp.BackBufferFormat       = D3DFMT_A8R8G8B8;
-    d3dpp.FrontBufferFormat      = D3DFMT_LE_X8R8G8B8;
-    d3dpp.MultiSampleType        = D3DMULTISAMPLE_NONE;
-    d3dpp.BackBufferCount        = 1;
-    d3dpp.EnableAutoDepthStencil = TRUE;
-    d3dpp.AutoDepthStencilFormat = D3DFMT_D24S8;
-    d3dpp.SwapEffect             = D3DSWAPEFFECT_DISCARD;
-    d3dpp.PresentationInterval   = D3DPRESENT_INTERVAL_ONE;
-
-    HRESULT hr = d3d->CreateDevice(0, D3DDEVTYPE_HAL, NULL, D3DCREATE_HARDWARE_VERTEXPROCESSING, &d3dpp, &device);
-    if (FAILED(hr) || !device) {
-        EditorLog("CreateDevice failed: 0x%08lX", static_cast<unsigned long>(hr));
+    stbtt_fontinfo info;
+    if (!stbtt_InitFont(&info, ttf, stbtt_GetFontOffsetForIndex(ttf, 0))) {
+        EditorLog("stbtt_InitFont failed: %s", ttf_path);
+        free(ttf);
         return false;
     }
 
-    hr = XuiRenderInitShared(device, &d3dpp, XuiD3DXTextureLoader);
-    if (FAILED(hr)) {
-        EditorLog("XuiRenderInitShared failed: 0x%08lX", static_cast<unsigned long>(hr));
+    uint8_t* pixels = static_cast<uint8_t*>(calloc(kAtlasW * kAtlasH * 4, 1));
+    AtlasGlyph* glyphs = static_cast<AtlasGlyph*>(calloc(static_cast<size_t>(cp_count), sizeof(AtlasGlyph)));
+    if (!pixels || !glyphs) {
+        free(pixels);
+        free(glyphs);
+        free(ttf);
         return false;
     }
 
-    hr = XuiRenderCreateDC(&dc);
-    if (FAILED(hr)) {
-        EditorLog("XuiRenderCreateDC failed: 0x%08lX", static_cast<unsigned long>(hr));
-        return false;
-    }
+    float scale = stbtt_ScaleForPixelHeight(&info, pixel_height);
+    int asc = 0, desc = 0, gap = 0;
+    stbtt_GetFontVMetrics(&info, &asc, &desc, &gap);
+    out->base_px = pixel_height;
+    out->ascent  = static_cast<float>(asc) * scale;
+    out->descent = static_cast<float>(desc) * scale;
 
-    XUIInitParams init_params;
-    ZeroMemory(&init_params, sizeof(init_params));
-    init_params.cbSize = sizeof(init_params);
-    hr = XuiInit(&init_params);
-    if (FAILED(hr)) {
-        EditorLog("XuiInit failed: 0x%08lX", static_cast<unsigned long>(hr));
-        return false;
-    }
+    int pen_x = 2, pen_y = 2, row_h = 0;
+    int gcnt = 0;
+    for (int i = 0; i < cp_count; ++i) {
+        uint32_t cp = cps[i];
+        int gidx = stbtt_FindGlyphIndex(&info, static_cast<int>(cp));
+        if (gidx == 0 && cp != ' ') continue;
 
-    hr = XuiCreateSolidBrush(0xFFFFFFFF, &white_brush);
-    if (FAILED(hr)) {
-        EditorLog("XuiCreateSolidBrush failed: 0x%08lX", static_cast<unsigned long>(hr));
-        return false;
-    }
-    cover_brush = NULL;
-    cover_cache_uri[0] = '\0';
+        int adv = 0, lsb = 0;
+        stbtt_GetGlyphHMetrics(&info, gidx, &adv, &lsb);
 
-    // Register SIL OFL OpenSans (full Cyrillic support!)
-    TypefaceDescriptor desc;
-    ZeroMemory(&desc, sizeof(desc));
-    desc.szTypeface = L"OpenSans";
-    desc.szLocator  = L"file://game:/font.ttf";
-    hr = XuiRegisterTypeface(&desc, TRUE);
-    EditorLog("XuiRegisterTypeface(OpenSans) -> 0x%08lX", static_cast<unsigned long>(hr));
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        stbtt_GetGlyphBitmapBox(&info, gidx, scale, scale, &x0, &y0, &x1, &y1);
+        int bw = x1 - x0;
+        int bh = y1 - y0;
 
-    ZeroMemory(&desc, sizeof(desc));
-    desc.szTypeface = L"OpenSansBold";
-    desc.szLocator  = L"file://game:/font_bold.ttf";
-    HRESULT hr_b = XuiRegisterTypeface(&desc, FALSE);
-    EditorLog("XuiRegisterTypeface(OpenSansBold) -> 0x%08lX", static_cast<unsigned long>(hr_b));
-
-    // Register MIT Phosphor-Fill crisp vector icon font
-    ZeroMemory(&desc, sizeof(desc));
-    desc.szTypeface = L"PhosphorFill";
-    desc.szLocator  = L"file://game:/icons.ttf";
-    HRESULT hr_ic = XuiRegisterTypeface(&desc, FALSE);
-    EditorLog("XuiRegisterTypeface(PhosphorFill) -> 0x%08lX", static_cast<unsigned long>(hr_ic));
-    icons_ready = SUCCEEDED(hr_ic);
-
-    const float sizes[FONT_COUNT] = { 13, 15, 18, 21, 26, 32, 15, 18, 21, 26, 32 };
-    for (int i = 0; i < FONT_COUNT; ++i) {
-        LPCWSTR face = (i >= FONT_15B && SUCCEEDED(hr_b)) ? L"OpenSansBold" : L"OpenSans";
-        XuiCreateFont(face, sizes[i], XUI_FONT_STYLE_NORMAL, 0, &fonts[i]);
-    }
-
-    const float icon_sizes[ICON_COUNT] = { 20, 26, 38, 52, 68, 84 };
-    if (icons_ready) {
-        for (int i = 0; i < ICON_COUNT; ++i) {
-            XuiCreateFont(L"PhosphorFill", icon_sizes[i], XUI_FONT_STYLE_NORMAL, 0, &icon_fonts[i]);
+        if (pen_x + bw + 2 >= kAtlasW) {
+            pen_x = 2;
+            pen_y += row_h + 2;
+            row_h = 0;
         }
+        if (pen_y + bh + 2 >= kAtlasH) {
+            EditorLog("Font atlas overflow at cp=0x%X in %s", cp, ttf_path);
+            break;
+        }
+
+        if (bw > 0 && bh > 0) {
+            uint8_t* mono = static_cast<uint8_t*>(malloc(static_cast<size_t>(bw * bh)));
+            if (mono) {
+                stbtt_MakeGlyphBitmap(&info, mono, bw, bh, bw, scale, scale, gidx);
+                for (int y = 0; y < bh; ++y) {
+                    uint8_t* dst = pixels + ((pen_y + y) * kAtlasW + pen_x) * 4;
+                    const uint8_t* src = mono + y * bw;
+                    for (int x = 0; x < bw; ++x) {
+                        dst[x * 4 + 0] = 255;
+                        dst[x * 4 + 1] = 255;
+                        dst[x * 4 + 2] = 255;
+                        dst[x * 4 + 3] = src[x];
+                    }
+                }
+                free(mono);
+            }
+        }
+
+        AtlasGlyph& g = glyphs[gcnt++];
+        g.codepoint = cp;
+        g.u0 = static_cast<float>(pen_x) / static_cast<float>(kAtlasW);
+        g.v0 = static_cast<float>(pen_y) / static_cast<float>(kAtlasH);
+        g.u1 = static_cast<float>(pen_x + bw) / static_cast<float>(kAtlasW);
+        g.v1 = static_cast<float>(pen_y + bh) / static_cast<float>(kAtlasH);
+        g.xoff = static_cast<float>(x0);
+        g.yoff = static_cast<float>(y0);
+        g.w = static_cast<float>(bw);
+        g.h = static_cast<float>(bh);
+        g.advance = static_cast<float>(adv) * scale;
+
+        pen_x += bw + 2;
+        if (bh > row_h) row_h = bh;
     }
 
-    ready = true;
-    EditorLog("GfxContext initialized (1280x720 60fps XuiRender + PhosphorFill=%d)", icons_ready ? 1 : 0);
+    free(ttf);
+
+    NTSTATUS st = xsdk_texture_create(&out->tex, XSDK_FORMAT_R8G8B8A8, kAtlasW, kAtlasH, 1, false);
+    if (!NT_SUCCESS(st)) {
+        EditorLog("xsdk_texture_create failed for %s: 0x%08X", ttf_path, static_cast<unsigned>(st));
+        free(pixels);
+        free(glyphs);
+        return false;
+    }
+    xsdk_texture_upload(&out->tex, 0, pixels, kAtlasW * 4);
+    xsdk_gpu_invalidate(out->tex.address, out->tex.size_bytes);
+    free(pixels);
+
+    out->glyphs = glyphs;
+    out->glyph_count = gcnt;
+    out->glyph_cap = cp_count;
+    out->ready = true;
+    EditorLog("Baked font atlas %s (%d glyphs, %.0fpx)", ttf_path, gcnt, pixel_height);
     return true;
 }
 
+static int BuildUiCodepoints(uint32_t* out, int cap) {
+    int n = 0;
+    for (uint32_t c = 0x20; c <= 0x7E && n < cap; ++c) out[n++] = c;
+    static const uint32_t kExtras[] = {
+        0x00A0, 0x00AE, 0x00B1, 0x00D7,
+        0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026,
+    };
+    for (size_t i = 0; i < sizeof(kExtras) / sizeof(kExtras[0]) && n < cap; ++i) out[n++] = kExtras[i];
+    for (uint32_t c = 0x0400; c <= 0x045F && n < cap; ++c) out[n++] = c;
+    return n;
+}
+
+static float FontSizeForSlot(FontSlot f, bool* out_bold) {
+    *out_bold = (f >= FONT_15B);
+    switch (f) {
+        case FONT_13:  return 13.0f;
+        case FONT_15:  return 15.0f;
+        case FONT_18:  return 18.0f;
+        case FONT_21:  return 21.0f;
+        case FONT_26:  return 26.0f;
+        case FONT_32:  return 32.0f;
+        case FONT_15B: return 15.0f;
+        case FONT_18B: return 18.0f;
+        case FONT_21B: return 21.0f;
+        case FONT_26B: return 26.0f;
+        case FONT_32B: return 32.0f;
+        default:       return 16.0f;
+    }
+}
+
+static float MeasureUtf8Width(const FontAtlas* atlas, const char* s, float scale) {
+    float w = 0.0f;
+    const char* p = s;
+    while (uint32_t cp = NextUtf8(&p)) {
+        const AtlasGlyph* g = FindGlyph(atlas, cp);
+        if (!g) g = FindGlyph(atlas, '?');
+        if (g) w += g->advance * scale;
+    }
+    return w;
+}
+
+}  // namespace
+
+bool GfxContext::Init() {
+    memset(this, 0, sizeof(*this));
+
+    NTSTATUS st = xsdk_gpu_open();
+    if (!NT_SUCCESS(st)) {
+        EditorLog("xsdk_gpu_open failed: 0x%08X", static_cast<unsigned>(st));
+        return false;
+    }
+
+    st = xsdk_shader_load(&vs, ui_vert.container, ui_vert.container_bytes);
+    if (!NT_SUCCESS(st)) {
+        EditorLog("xsdk_shader_load(vs) failed: 0x%08X", static_cast<unsigned>(st));
+        return false;
+    }
+    st = xsdk_shader_load(&ps, ui_frag.container, ui_frag.container_bytes);
+    if (!NT_SUCCESS(st)) {
+        EditorLog("xsdk_shader_load(ps) failed: 0x%08X", static_cast<unsigned>(st));
+        return false;
+    }
+    const uint32_t stride = kVertStrideBytes;
+    st = xsdk_shader_set_vertex_layout(&vs, kUiLayout, 3, &stride);
+    if (!NT_SUCCESS(st)) {
+        EditorLog("xsdk_shader_set_vertex_layout failed: 0x%08X", static_cast<unsigned>(st));
+        return false;
+    }
+
+    XsdkBlend blend_cfg;
+    memset(&blend_cfg, 0, sizeof(blend_cfg));
+    blend_cfg.color_source = XSDK_BLEND_SRC_ALPHA;
+    blend_cfg.color_dest   = XSDK_BLEND_ONE_MINUS_SRC_ALPHA;
+    blend_cfg.color_op     = XSDK_BLEND_OP_ADD;
+    blend_cfg.alpha_source = XSDK_BLEND_ONE;
+    blend_cfg.alpha_dest   = XSDK_BLEND_ONE_MINUS_SRC_ALPHA;
+    blend_cfg.alpha_op     = XSDK_BLEND_OP_ADD;
+    blend_cfg.write_mask   = XSDK_WRITE_ALL;
+    xsdk_gpu_blend_state(&blend_alpha, &blend_cfg);
+
+    XsdkSampler s_lin;
+    memset(&s_lin, 0, sizeof(s_lin));
+    s_lin.mag_filter = XSDK_FILTER_LINEAR;
+    s_lin.min_filter = XSDK_FILTER_LINEAR;
+    s_lin.mip_filter = XSDK_FILTER_POINT;
+    s_lin.address_u  = XSDK_ADDRESS_CLAMP;
+    s_lin.address_v  = XSDK_ADDRESS_CLAMP;
+    s_lin.address_w  = XSDK_ADDRESS_CLAMP;
+    xsdk_texture_sampler_state(&samp_linear, &s_lin);
+
+    XsdkSampler s_pt = s_lin;
+    s_pt.mag_filter = XSDK_FILTER_POINT;
+    s_pt.min_filter = XSDK_FILTER_POINT;
+    xsdk_texture_sampler_state(&samp_point, &s_pt);
+
+    for (int i = 0; i < 2; ++i) {
+        vbo[i] = xsdk_gpu_alloc(kVboBytes);
+        if (!vbo[i]) {
+            EditorLog("xsdk_gpu_alloc(vbo[%d]) failed", i);
+            return false;
+        }
+        vbo_addr[i] = xsdk_gpu_address(vbo[i]);
+        vbo_fence[i] = 0;
+    }
+
+    st = xsdk_texture_create(&white_tex, XSDK_FORMAT_R8G8B8A8, 1, 1, 1, false);
+    if (!NT_SUCCESS(st)) {
+        EditorLog("xsdk_texture_create(white_tex) failed: 0x%08X", static_cast<unsigned>(st));
+        return false;
+    }
+    const uint32_t white_px = 0xFFFFFFFFu;
+    xsdk_texture_upload(&white_tex, 0, &white_px, 4);
+    xsdk_gpu_invalidate(white_tex.address, white_tex.size_bytes);
+
+    uint32_t ui_cps[256];
+    int ui_cp_count = BuildUiCodepoints(ui_cps, 256);
+    BakeAtlas(&font_reg,  "game:/font.ttf",      24.0f, ui_cps, ui_cp_count);
+    if (!BakeAtlas(&font_bold, "game:/font_bold.ttf", 24.0f, ui_cps, ui_cp_count)) {
+        font_bold = font_reg;
+    }
+    icons_ready = BakeAtlas(&font_icons, "game:/icons.ttf", 64.0f,
+                            kIconCodepoints, static_cast<int>(sizeof(kIconCodepoints) / sizeof(kIconCodepoints[0])));
+
+    st = xsdk_present_open(XSDK_DISPLAY_720P, 2, 1, &fb_w, &fb_h);
+    if (!NT_SUCCESS(st)) {
+        EditorLog("xsdk_present_open failed: 0x%08X", static_cast<unsigned>(st));
+        return false;
+    }
+
+    ready = true;
+    EditorLog("GfxContext initialized (%ux%u 60fps xsdk Xenos GPU, icons=%d)", fb_w, fb_h, icons_ready ? 1 : 0);
+    return true;
+}
+
+void GfxContext::Shutdown() {
+    if (!ready) return;
+    xsdk_gpu_wait(xsdk_gpu_fence(), 2000);
+    InvalidateCoverCache();
+    xsdk_present_close();
+    if (vbo[0]) xsdk_gpu_free(vbo[0]);
+    if (vbo[1]) xsdk_gpu_free(vbo[1]);
+    xsdk_texture_free(&white_tex);
+    if (font_reg.ready) {
+        xsdk_texture_free(&font_reg.tex);
+        free(font_reg.glyphs);
+    }
+    if (font_bold.ready && font_bold.glyphs != font_reg.glyphs) {
+        xsdk_texture_free(&font_bold.tex);
+        free(font_bold.glyphs);
+    }
+    if (font_icons.ready) {
+        xsdk_texture_free(&font_icons.tex);
+        free(font_icons.glyphs);
+    }
+    xsdk_shader_free(&ps);
+    xsdk_shader_free(&vs);
+    xsdk_gpu_close();
+    ready = false;
+}
+
 void GfxContext::BeginFrame() {
-    device->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, ARGB(255, 52, 55, 58), 1.0f, 0);
-    XuiRenderBegin(dc, ARGB(0, 0, 0, 0));
-    D3DXMATRIX view;
-    D3DXMatrixIdentity(&view);
-    XuiRenderSetViewTransform(dc, &view);
-    XuiSetBlendMode(dc, XUI_BLEND_NORMAL);
+    frame_idx = (frame_idx + 1) & 1;
+    if (vbo_fence[frame_idx] != 0) {
+        xsdk_gpu_wait(vbo_fence[frame_idx], 2000);
+    }
+    xsdk_present_begin(&fb_addr, 5000);
+
+    xsdk_gpu_set_target(fb_w, fb_h);
+    xsdk_gpu_set_blend(&blend_alpha);
+    xsdk_gpu_set_shaders(&vs, &ps);
+    xsdk_built_shader_set_literals(&ui_vert);
+    xsdk_built_shader_set_literals(&ui_frag);
+
+    vert_count  = 0;
+    batch_start = 0;
+    cur_tex     = &white_tex;
+    cur_clamp   = true;
+    xsdk_gpu_set_texture(UI_FRAG_SAMPLER_0_0, &white_tex, &samp_point);
+}
+
+void GfxContext::FlushBatch() {
+    uint32_t count = vert_count - batch_start;
+    if (count == 0) return;
+
+    uint32_t byte_off = batch_start * kVertStrideBytes;
+    uint32_t bytes    = count * kVertStrideBytes;
+    uint32_t words    = bytes / 4;
+
+    const uint32_t* src = reinterpret_cast<const uint32_t*>(g_staging_verts + batch_start * kVertFloats);
+    volatile uint32_t* dst = vbo[frame_idx] + (byte_off / 4);
+    for (uint32_t i = 0; i < words; ++i) {
+        dst[i] = src[i];
+    }
+    xsdk_gpu_invalidate(vbo_addr[frame_idx] + byte_off, bytes);
+    xsdk_gpu_set_vertices(0, vbo_addr[frame_idx] + byte_off, bytes);
+    xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, count);
+
+    batch_start = vert_count;
+}
+
+void GfxContext::SetTexture(const XsdkTexture* tex, bool linear) {
+    if (tex == cur_tex && linear == cur_clamp) return;
+    FlushBatch();
+    cur_tex = tex;
+    cur_clamp = linear;
+    xsdk_gpu_set_texture(UI_FRAG_SAMPLER_0_0, tex, linear ? &samp_linear : &samp_point);
+}
+
+void GfxContext::PushQuad(float x0, float y0, float x1, float y1,
+                          float u0, float v0, float u1, float v1,
+                          uint32_t c_top, uint32_t c_bot) {
+    if (vert_count + 6 > kMaxVertsPerFrame) return;
+
+    float nx0 = (x0 / 640.0f) - 1.0f;
+    float nx1 = (x1 / 640.0f) - 1.0f;
+    float ny0 = 1.0f - (y0 / 360.0f);
+    float ny1 = 1.0f - (y1 / 360.0f);
+
+    float tr = static_cast<float>((c_top >> 16) & 0xFFu) / 255.0f;
+    float tg = static_cast<float>((c_top >> 8)  & 0xFFu) / 255.0f;
+    float tb = static_cast<float>( c_top        & 0xFFu) / 255.0f;
+    float ta = static_cast<float>((c_top >> 24) & 0xFFu) / 255.0f;
+
+    float br = static_cast<float>((c_bot >> 16) & 0xFFu) / 255.0f;
+    float bg = static_cast<float>((c_bot >> 8)  & 0xFFu) / 255.0f;
+    float bb = static_cast<float>( c_bot        & 0xFFu) / 255.0f;
+    float ba = static_cast<float>((c_bot >> 24) & 0xFFu) / 255.0f;
+
+    float* v = g_staging_verts + vert_count * kVertFloats;
+    // Tri 1: TL, TR, BR
+    v[0]=nx0; v[1]=ny0; v[2]=u0; v[3]=v0; v[4]=tr; v[5]=tg; v[6]=tb; v[7]=ta; v += 8;
+    v[0]=nx1; v[1]=ny0; v[2]=u1; v[3]=v0; v[4]=tr; v[5]=tg; v[6]=tb; v[7]=ta; v += 8;
+    v[0]=nx1; v[1]=ny1; v[2]=u1; v[3]=v1; v[4]=br; v[5]=bg; v[6]=bb; v[7]=ba; v += 8;
+    // Tri 2: TL, BR, BL
+    v[0]=nx0; v[1]=ny0; v[2]=u0; v[3]=v0; v[4]=tr; v[5]=tg; v[6]=tb; v[7]=ta; v += 8;
+    v[0]=nx1; v[1]=ny1; v[2]=u1; v[3]=v1; v[4]=br; v[5]=bg; v[6]=bb; v[7]=ba; v += 8;
+    v[0]=nx0; v[1]=ny1; v[2]=u0; v[3]=v1; v[4]=br; v[5]=bg; v[6]=bb; v[7]=ba;
+    vert_count += 6;
 }
 
 void GfxContext::EndFrame() {
-    XuiRenderEnd(dc);
-    device->Present(NULL, NULL, NULL, NULL);
+    FlushBatch();
+    xsdk_gpu_resolve(fb_addr, fb_w, fb_h, 0xFF34373Au);
+    vbo_fence[frame_idx] = xsdk_gpu_fence();
+    xsdk_present_end();
 }
 
-void GfxContext::Rect(float x, float y, float w, float h, DWORD color) {
-    if (w <= 0.0f || h <= 0.0f || ((color >> 24) & 0xFF) == 0) return;
-    SetIdentityXForm(dc, 0.0f, 0.0f);
-    XuiSelectBrush(dc, white_brush);
-    XuiSetColorFactor(dc, color);
-    XUIRect r(x, y, x + w, y + h);
-    XuiFillRect(dc, &r);
+void GfxContext::Rect(float x, float y, float w, float h, uint32_t color) {
+    if (w <= 0.0f || h <= 0.0f || ((color >> 24) & 0xFFu) == 0) return;
+    SetTexture(&white_tex, false);
+    PushQuad(x, y, x + w, y + h, 0.0f, 0.0f, 1.0f, 1.0f, color, color);
 }
 
-void GfxContext::RectOutline(float x, float y, float w, float h, float t, DWORD color) {
+void GfxContext::RectOutline(float x, float y, float w, float h, float t, uint32_t color) {
     Rect(x, y, w, t, color);
     Rect(x, y + h - t, w, t, color);
     Rect(x, y, t, h, color);
@@ -187,7 +518,6 @@ void GfxContext::RectOutline(float x, float y, float w, float h, float t, DWORD 
 }
 
 void GfxContext::SoftShadow(float x, float y, float w, float h) {
-    // 5 nested soft layers matching Xbox 360 floating tile shadow depth
     const float pads[5]   = { 14.0f, 10.0f, 7.0f, 4.0f, 2.0f };
     const unsigned alp[5] = { 16,    24,    32,   40,   48 };
     for (int i = 0; i < 5; ++i) {
@@ -196,88 +526,99 @@ void GfxContext::SoftShadow(float x, float y, float w, float h) {
     }
 }
 
-void GfxContext::GradV(float x, float y, float w, float h, DWORD top_col, DWORD bot_col, int steps) {
-    if (steps < 2) steps = 2;
-    float sh = h / static_cast<float>(steps);
-    for (int i = 0; i < steps; ++i) {
-        float t = static_cast<float>(i) / static_cast<float>(steps - 1);
-        Rect(x, y + sh * i, w, sh + 1.0f, LerpColor(top_col, bot_col, t));
+void GfxContext::GradV(float x, float y, float w, float h, uint32_t top_col, uint32_t bot_col, int steps) {
+    (void)steps;
+    if (w <= 0.0f || h <= 0.0f) return;
+    SetTexture(&white_tex, false);
+    PushQuad(x, y, x + w, y + h, 0.0f, 0.0f, 1.0f, 1.0f, top_col, bot_col);
+}
+
+void GfxContext::TextUtf8(float x, float y, float w, float h, const char* utf8, FontSlot f, uint32_t color, TextAlign align, bool shadow) {
+    if (!utf8 || !utf8[0] || ((color >> 24) & 0xFFu) == 0) return;
+    bool bold = false;
+    float px = FontSizeForSlot(f, &bold);
+    const FontAtlas* atlas = bold ? &font_bold : &font_reg;
+    if (!atlas->ready) return;
+
+    float scale = px / atlas->base_px;
+    float line_h = (atlas->ascent - atlas->descent) * scale;
+    float tw = MeasureUtf8Width(atlas, utf8, scale);
+    float draw_w = (w > 0.0f && tw > w) ? w : tw;
+
+    float ox = x;
+    if (align == ALIGN_CENTER) ox = x + (w - draw_w) * 0.5f;
+    else if (align == ALIGN_RIGHT) ox = x + (w - draw_w);
+    float base_y = y + (h - line_h) * 0.5f + atlas->ascent * scale;
+
+    SetTexture(&atlas->tex, true);
+
+    const int passes = shadow ? 2 : 1;
+    uint32_t sh_col = ARGB(((color >> 24) & 0xFFu) * 2 / 3, 0, 0, 0);
+    for (int pass = 0; pass < passes; ++pass) {
+        float dx = (shadow && pass == 0) ? 1.0f : 0.0f;
+        float dy = (shadow && pass == 0) ? 1.5f : 0.0f;
+        uint32_t col = (shadow && pass == 0) ? sh_col : color;
+
+        float cx = ox + dx;
+        const char* p = utf8;
+        while (uint32_t cp = NextUtf8(&p)) {
+            const AtlasGlyph* g = FindGlyph(atlas, cp);
+            if (!g) g = FindGlyph(atlas, '?');
+            if (!g) continue;
+            float adv = g->advance * scale;
+            if (w > 0.0f && (cx - (ox + dx)) + adv > w + 1.0f) {
+                const AtlasGlyph* el = FindGlyph(atlas, 0x2026);
+                if (el && el->w > 0.0f) {
+                    float gx0 = cx + el->xoff * scale;
+                    float gy0 = base_y + dy + el->yoff * scale;
+                    PushQuad(gx0, gy0, gx0 + el->w * scale, gy0 + el->h * scale,
+                             el->u0, el->v0, el->u1, el->v1, col, col);
+                }
+                break;
+            }
+            if (g->w > 0.0f && g->h > 0.0f) {
+                float gx0 = cx + g->xoff * scale;
+                float gy0 = base_y + dy + g->yoff * scale;
+                PushQuad(gx0, gy0, gx0 + g->w * scale, gy0 + g->h * scale,
+                         g->u0, g->v0, g->u1, g->v1, col, col);
+            }
+            cx += adv;
+        }
     }
 }
 
-void GfxContext::TextUtf8(float x, float y, float w, float h, const char* utf8, FontSlot f, DWORD color, TextAlign align, bool shadow) {
-    if (!utf8 || !utf8[0] || f < 0 || f >= FONT_COUNT || !fonts[f]) return;
-    WCHAR wide[256];
-    int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, 255);
-    if (n <= 1) return;
-    wide[255] = 0;
+void GfxContext::DrawIconCode(uint16_t cp, float cx, float cy, float size, uint32_t color, bool shadow) {
+    if (!icons_ready || ((color >> 24) & 0xFFu) == 0) return;
+    const AtlasGlyph* g = FindGlyph(&font_icons, cp);
+    if (!g || g->w <= 0.0f || g->h <= 0.0f) return;
 
-    DWORD style = XUI_FONT_STYLE_SINGLE_LINE | XUI_FONT_STYLE_NO_WORDWRAP | XUI_FONT_STYLE_VERTICAL_CENTER | XUI_FONT_STYLE_ELLIPSIS;
-    if (align == ALIGN_CENTER) style |= XUI_FONT_STYLE_CENTER_ALIGN;
-    else if (align == ALIGN_RIGHT) style |= XUI_FONT_STYLE_RIGHT_ALIGN;
+    float scale = size / font_icons.base_px;
+    float dw = g->w * scale;
+    float dh = g->h * scale;
+    float x0 = cx - dw * 0.5f;
+    float y0 = cy - dh * 0.5f;
 
-    XuiSelectFont(dc, fonts[f]);
+    SetTexture(&font_icons.tex, true);
     if (shadow) {
-        SetIdentityXForm(dc, x + 1.0f, y + 1.5f);
-        XuiSetColorFactor(dc, ARGB(((color >> 24) & 0xFF) * 2 / 3, 0, 0, 0));
-        XUIRect sr(0.0f, 0.0f, w, h);
-        XuiDrawText(dc, wide, style, 0, &sr);
+        uint32_t sc = ARGB(((color >> 24) & 0xFFu) / 3, 0, 0, 0);
+        PushQuad(x0 + 1.0f, y0 + 2.0f, x0 + 1.0f + dw, y0 + 2.0f + dh, g->u0, g->v0, g->u1, g->v1, sc, sc);
     }
-    SetIdentityXForm(dc, x, y);
-    XuiSetColorFactor(dc, color);
-    XUIRect r(0.0f, 0.0f, w, h);
-    XuiDrawText(dc, wide, style, 0, &r);
+    PushQuad(x0, y0, x0 + dw, y0 + dh, g->u0, g->v0, g->u1, g->v1, color, color);
 }
 
-void GfxContext::DrawIconCode(WCHAR cp, float cx, float cy, float size, DWORD color, bool shadow) {
-    if (!icons_ready) return;
-    IconSize bucket = ICON_52;
-    float base_sz = 52.0f;
-    if (size <= 23.0f)      { bucket = ICON_20; base_sz = 20.0f; }
-    else if (size <= 32.0f) { bucket = ICON_26; base_sz = 26.0f; }
-    else if (size <= 45.0f) { bucket = ICON_38; base_sz = 38.0f; }
-    else if (size <= 60.0f) { bucket = ICON_52; base_sz = 52.0f; }
-    else if (size <= 76.0f) { bucket = ICON_68; base_sz = 68.0f; }
-    else                    { bucket = ICON_84; base_sz = 84.0f; }
-
-    HXUIFONT font = icon_fonts[bucket];
-    if (!font) return;
-
-    WCHAR txt[2];
-    txt[0] = cp;
-    txt[1] = 0;
-
-    float box = base_sz * 1.6f;
-    DWORD style = XUI_FONT_STYLE_SINGLE_LINE | XUI_FONT_STYLE_NO_WORDWRAP | XUI_FONT_STYLE_CENTER_ALIGN | XUI_FONT_STYLE_VERTICAL_CENTER;
-
-    XuiSelectFont(dc, font);
-    if (shadow) {
-        SetIdentityXForm(dc, cx - box * 0.5f + 1.0f, cy - box * 0.5f + 2.0f);
-        XuiSetColorFactor(dc, ARGB(((color >> 24) & 0xFF) / 3, 0, 0, 0));
-        XUIRect sr(0.0f, 0.0f, box, box);
-        XuiDrawText(dc, txt, style, 0, &sr);
-    }
-    SetIdentityXForm(dc, cx - box * 0.5f, cy - box * 0.5f);
-    XuiSetColorFactor(dc, color);
-    XUIRect r(0.0f, 0.0f, box, box);
-    XuiDrawText(dc, txt, style, 0, &r);
-}
-
-void GfxContext::Glyph(const char* name, float cx, float cy, float sz, DWORD fg, DWORD bg_cut) {
+void GfxContext::Glyph(const char* name, float cx, float cy, float sz, uint32_t fg, uint32_t bg_cut) {
     (void)bg_cut;
     if (icons_ready) {
         DrawIconCode(CodepointForGlyph(name), cx, cy, sz, fg, true);
         return;
     }
-    // Minimal fallback if icons.ttf were ever missing
     float r = sz * 0.4f;
     RectOutline(cx - r, cy - r, r * 2.0f, r * 2.0f, 2.5f, fg);
 }
 
-void GfxContext::ButtonPill(float x, float y, const char* btn, const char* label, DWORD pill_color, DWORD text_color) {
+void GfxContext::ButtonPill(float x, float y, const char* btn, const char* label, uint32_t pill_color, uint32_t text_color) {
     bool is_face = (strlen(btn) == 1 && (btn[0] == 'A' || btn[0] == 'B' || btn[0] == 'X' || btn[0] == 'Y'));
     if (is_face && icons_ready) {
-        // Authentic circular Xbox 360 face button using Phosphor filled circle (0xE18A)
         float cx = x + 15.0f;
         float cy = y + 15.0f;
         DrawIconCode(0xE18A, cx, cy, 26.0f, pill_color, true);
@@ -293,9 +634,11 @@ void GfxContext::ButtonPill(float x, float y, const char* btn, const char* label
 }
 
 void GfxContext::InvalidateCoverCache() {
-    if (cover_brush) {
-        XuiDestroyBrush(cover_brush);
-        cover_brush = NULL;
+    if (cover_loaded) {
+        FlushBatch();
+        xsdk_gpu_wait(xsdk_gpu_fence(), 2000);
+        xsdk_texture_free(&cover_tex);
+        cover_loaded = false;
     }
     cover_cache_uri[0] = '\0';
 }
@@ -304,35 +647,32 @@ bool GfxContext::DrawCoverImage(const char* file_uri, float x, float y, float w,
     if (!file_uri || !file_uri[0] || w <= 0.0f || h <= 0.0f) return false;
     if (strcmp(cover_cache_uri, file_uri) != 0) {
         InvalidateCoverCache();
-        WCHAR wuri[160];
-        ZeroMemory(wuri, sizeof(wuri));
-        size_t i = 0;
-        for (; i + 1 < 160 && file_uri[i] != '\0'; ++i) {
-            wuri[i] = static_cast<WCHAR>(static_cast<unsigned char>(file_uri[i]));
-        }
-        wuri[i] = 0;
-        HXUIBRUSH br = NULL;
-        HRESULT hr = XuiCreateTextureBrush(wuri, &br);
-        if (SUCCEEDED(hr) && br) {
-            cover_brush = br;
-            UINT bw = 0, bh = 0;
-            HRESULT hr_dim = XuiBrushGetDims(br, &bw, &bh);
-            EditorLog("Cover loaded: %s (%ux%u, dim_hr=0x%08lX)", file_uri, bw, bh, static_cast<unsigned long>(hr_dim));
-        } else {
-            EditorLog("Cover load failed: %s (hr=0x%08lX)", file_uri, static_cast<unsigned long>(hr));
-        }
-        _snprintf(cover_cache_uri, sizeof(cover_cache_uri) - 1, "%s", file_uri);
-        cover_cache_uri[sizeof(cover_cache_uri) - 1] = '\0';
-    }
-    if (!cover_brush) return false;
 
-    D3DXMATRIX bxform;
-    D3DXMatrixScaling(&bxform, 1.0f / w, 1.0f / h, 1.0f);
-    XuiBrushSetXForm(cover_brush, &bxform);
-    XuiSelectBrushEx(dc, cover_brush, XUI_TEXTURE_U_CLAMP | (XUI_TEXTURE_U_CLAMP << XUI_TEXTURE_V_SHIFT));
-    SetIdentityXForm(dc, x, y);
-    XuiSetColorFactor(dc, 0xFFFFFFFF);
-    XUIRect r(0.0f, 0.0f, w, h);
-    XuiFillRect(dc, &r);
+        const char* disk = file_uri;
+        if (strncmp(disk, "file://", 7) == 0) disk += 7;
+
+        int iw = 0, ih = 0, ic = 0;
+        unsigned char* rgba = stbi_load(disk, &iw, &ih, &ic, 4);
+        if (rgba && iw > 0 && ih > 0) {
+            NTSTATUS st = xsdk_texture_create(&cover_tex, XSDK_FORMAT_R8G8B8A8,
+                                              static_cast<uint32_t>(iw), static_cast<uint32_t>(ih), 1, false);
+            if (NT_SUCCESS(st)) {
+                xsdk_texture_upload(&cover_tex, 0, rgba, static_cast<uint32_t>(iw) * 4u);
+                xsdk_gpu_invalidate(cover_tex.address, cover_tex.size_bytes);
+                cover_loaded = true;
+                EditorLog("Cover loaded: %s (%dx%d)", disk, iw, ih);
+            } else {
+                EditorLog("Cover texture create failed: %s (0x%08X)", disk, static_cast<unsigned>(st));
+            }
+            stbi_image_free(rgba);
+        } else {
+            EditorLog("Cover decode failed: %s", disk);
+        }
+        snprintf(cover_cache_uri, sizeof(cover_cache_uri), "%s", file_uri);
+    }
+    if (!cover_loaded) return false;
+
+    SetTexture(&cover_tex, true);
+    PushQuad(x, y, x + w, y + h, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFFu, 0xFFFFFFFFu);
     return true;
 }

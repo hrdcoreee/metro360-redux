@@ -11,15 +11,92 @@
 //   START      : Save & Apply menu (Apply -> dash.xex, Save Preset + JPEG, Exit)
 //   BACK       : Quick exit to dash.xex
 
-#include <xtl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
+#include <strings.h>
+#include <unistd.h>
+#include <xsdk/kernel.h>
+#include <xsdk/system.h>
+#include <xsdk/xam.h>
 
 #include "kernel_mount.h"
 #include "layout_model.h"
 #include "gfx.h"
+
+#define _snprintf snprintf
+#define _stricmp  strcasecmp
+#define _strnicmp strncasecmp
+#define ZeroMemory(p, n) memset((p), 0, (n))
+#define GetTickCount()   EditorTickMs()
+#define DeleteFileA(p)   unlink(p)
+
+#define XINPUT_GAMEPAD_DPAD_UP        INPUT_GAMEPAD_DPAD_UP
+#define XINPUT_GAMEPAD_DPAD_DOWN      INPUT_GAMEPAD_DPAD_DOWN
+#define XINPUT_GAMEPAD_DPAD_LEFT      INPUT_GAMEPAD_DPAD_LEFT
+#define XINPUT_GAMEPAD_DPAD_RIGHT     INPUT_GAMEPAD_DPAD_RIGHT
+#define XINPUT_GAMEPAD_START          INPUT_GAMEPAD_START
+#define XINPUT_GAMEPAD_BACK           INPUT_GAMEPAD_BACK
+#define XINPUT_GAMEPAD_LEFT_THUMB     INPUT_GAMEPAD_LEFT_THUMB
+#define XINPUT_GAMEPAD_RIGHT_THUMB    INPUT_GAMEPAD_RIGHT_THUMB
+#define XINPUT_GAMEPAD_LEFT_SHOULDER  INPUT_GAMEPAD_LEFT_SHOULDER
+#define XINPUT_GAMEPAD_RIGHT_SHOULDER INPUT_GAMEPAD_RIGHT_SHOULDER
+#define XINPUT_GAMEPAD_A              INPUT_GAMEPAD_A
+#define XINPUT_GAMEPAD_B              INPUT_GAMEPAD_B
+#define XINPUT_GAMEPAD_X              INPUT_GAMEPAD_X
+#define XINPUT_GAMEPAD_Y              INPUT_GAMEPAD_Y
+
+typedef uint32_t DWORD;
+typedef uint32_t ULONG;
+typedef uint16_t WORD;
+typedef uint16_t WCHAR;
+typedef const uint16_t* LPCWSTR;
+
+static void ExitToDash();
+
+static size_t EdUtf8ToUtf16(const char* utf8, uint16_t* out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    if (!utf8) { out[0] = 0; return 0; }
+    size_t oi = 0;
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(utf8);
+    while (*p && oi + 1 < cap) {
+        uint32_t cp = '?';
+        if (p[0] < 0x80u) { cp = *p++; }
+        else if ((p[0] & 0xE0u) == 0xC0u && (p[1] & 0xC0u) == 0x80u) { cp = ((p[0] & 0x1Fu) << 6) | (p[1] & 0x3Fu); p += 2; }
+        else if ((p[0] & 0xF0u) == 0xE0u && (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u) {
+            cp = ((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu); p += 3;
+        } else if ((p[0] & 0xF8u) == 0xF0u && (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) {
+            cp = ((p[0] & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12) | ((p[2] & 0x3Fu) << 6) | (p[3] & 0x3Fu); p += 4;
+        } else { p++; }
+        if (cp <= 0xFFFFu) out[oi++] = static_cast<uint16_t>(cp);
+        else if (oi + 2 < cap) {
+            cp -= 0x10000u;
+            out[oi++] = static_cast<uint16_t>(0xD800u | (cp >> 10));
+            out[oi++] = static_cast<uint16_t>(0xDC00u | (cp & 0x3FFu));
+        } else break;
+    }
+    out[oi] = 0;
+    return oi;
+}
+
+static size_t EdUtf16ToUtf8(const uint16_t* src, size_t max_chars, char* out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    if (!src) { out[0] = '\0'; return 0; }
+    size_t oi = 0;
+    for (size_t i = 0; i < max_chars && src[i] != 0; ++i) {
+        uint32_t cp = src[i];
+        if (cp >= 0xD800u && cp <= 0xDBFFu && (i + 1) < max_chars && src[i + 1] >= 0xDC00u && src[i + 1] <= 0xDFFFu) {
+            cp = 0x10000u + (((cp - 0xD800u) << 10) | (src[++i] - 0xDC00u));
+        }
+        if (cp < 0x80u) { if (oi + 1 >= cap) break; out[oi++] = static_cast<char>(cp); }
+        else if (cp < 0x800u) { if (oi + 2 >= cap) break; out[oi++] = static_cast<char>(0xC0u | (cp >> 6)); out[oi++] = static_cast<char>(0x80u | (cp & 0x3Fu)); }
+        else if (cp < 0x10000u) { if (oi + 3 >= cap) break; out[oi++] = static_cast<char>(0xE0u | (cp >> 12)); out[oi++] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)); out[oi++] = static_cast<char>(0x80u | (cp & 0x3Fu)); }
+        else { if (oi + 4 >= cap) break; out[oi++] = static_cast<char>(0xF0u | (cp >> 18)); out[oi++] = static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)); out[oi++] = static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)); out[oi++] = static_cast<char>(0x80u | (cp & 0x3Fu)); }
+    }
+    out[oi] = '\0';
+    return oi;
+}
 
 namespace {
 
@@ -86,11 +163,11 @@ static bool          g_icons_for_lib = false;
 static char          g_toast[128]   = "";
 static DWORD         g_toast_until  = 0;
 
-// XShowKeyboardUI async state
+// XamShowKeyboardUI async state
 static bool          g_kbd_active   = false;
 static KbdTarget     g_kbd_target   = KBD_NONE;
-static XOVERLAPPED   g_kbd_ov;
-static WCHAR         g_kbd_buf[128];
+static XAM_OVERLAPPED g_kbd_ov;
+static uint16_t      g_kbd_buf[128];
 
 static bool          g_prev_lt      = false;
 static bool          g_prev_rt      = false;
@@ -112,32 +189,32 @@ static DashChannel* CurCh() {
 }
 
 static void StartKeyboard(KbdTarget target, DWORD user_idx, const char* initial_utf8, LPCWSTR title, LPCWSTR desc) {
-    ZeroMemory(&g_kbd_ov, sizeof(g_kbd_ov));
+    xsdk_xam_prepare(&g_kbd_ov);
     ZeroMemory(g_kbd_buf, sizeof(g_kbd_buf));
-    WCHAR defw[128];
+    uint16_t defw[128];
     ZeroMemory(defw, sizeof(defw));
     if (initial_utf8 && initial_utf8[0]) {
-        MultiByteToWideChar(CP_UTF8, 0, initial_utf8, -1, defw, 127);
+        EdUtf8ToUtf16(initial_utf8, defw, 128);
     }
-    DWORD r = XShowKeyboardUI(user_idx, 0, defw, title, desc, g_kbd_buf, 64, &g_kbd_ov);
+    uint32_t r = xsdk_xam_returned(&g_kbd_ov, xsdk_xam_keyboard(user_idx, title, desc, defw, g_kbd_buf, 64, &g_kbd_ov));
     if (r == ERROR_IO_PENDING) {
         g_kbd_active = true;
         g_kbd_target = target;
     } else {
-        EditorLog("XShowKeyboardUI returned %lu", static_cast<unsigned long>(r));
+        EditorLog("XamShowKeyboardUI returned %u", r);
         ShowToast(LocStr("\xD0\x9A\xD0\xBB\xD0\xB0\xD0\xB2\xD0\xB8\xD0\xB0\xD1\x82\xD1\x83\xD1\x80\xD0\xB0 \xD0\xBD\xD0\xB5\xD0\xB4\xD0\xBE\xD1\x81\xD1\x82\xD1\x83\xD0\xBF\xD0\xBD\xD0\xB0", "Keyboard unavailable"), 2000);
     }
 }
 
 static void PollKeyboard() {
     if (!g_kbd_active) return;
-    if (!XHasOverlappedIoCompleted(&g_kbd_ov)) return;
+    uint32_t res = xsdk_xam_wait(&g_kbd_ov, 0, NULL);
+    if (res == ERROR_IO_INCOMPLETE) return;
     g_kbd_active = false;
-    DWORD res = XGetOverlappedResult(&g_kbd_ov, NULL, FALSE);
     if (res == ERROR_SUCCESS && g_kbd_buf[0] != 0) {
         char utf8[128];
         ZeroMemory(utf8, sizeof(utf8));
-        WideCharToMultiByte(CP_UTF8, 0, g_kbd_buf, -1, utf8, sizeof(utf8) - 1, NULL, NULL);
+        EdUtf16ToUtf8(g_kbd_buf, 128, utf8, sizeof(utf8));
         DashChannel* ch = CurCh();
         if (g_kbd_target == KBD_TILE_LABEL && ch && g_slot_idx < ch->slot_count) {
             _snprintf(ch->slots[g_slot_idx].description, sizeof(ch->slots[g_slot_idx].description) - 1, "%s", utf8);
@@ -198,23 +275,23 @@ static void PollKeyboard() {
 static InputState ReadInput() {
     InputState in;
     ZeroMemory(&in, sizeof(in));
-    XINPUT_STATE st;
+    INPUT_STATE st;
     WORD btns = 0;
     bool found = false;
     bool lt = false, rt = false;
     for (DWORD u = 0; u < 4; ++u) {
-        if (XInputGetState(u, &st) == ERROR_SUCCESS) {
+        if (XamInputGetState(u, 0, &st) == ERROR_SUCCESS) {
             if (!found) {
                 in.active_user = u;
                 found = true;
             }
-            btns |= st.Gamepad.wButtons;
-            if (st.Gamepad.sThumbLY > 16000)  btns |= XINPUT_GAMEPAD_DPAD_UP;
-            if (st.Gamepad.sThumbLY < -16000) btns |= XINPUT_GAMEPAD_DPAD_DOWN;
-            if (st.Gamepad.sThumbLX < -16000) btns |= XINPUT_GAMEPAD_DPAD_LEFT;
-            if (st.Gamepad.sThumbLX > 16000)  btns |= XINPUT_GAMEPAD_DPAD_RIGHT;
-            if (st.Gamepad.bLeftTrigger > 140)  lt = true;
-            if (st.Gamepad.bRightTrigger > 140) rt = true;
+            btns |= st.gamepad.buttons;
+            if (st.gamepad.thumb_ly > 16000)  btns |= XINPUT_GAMEPAD_DPAD_UP;
+            if (st.gamepad.thumb_ly < -16000) btns |= XINPUT_GAMEPAD_DPAD_DOWN;
+            if (st.gamepad.thumb_lx < -16000) btns |= XINPUT_GAMEPAD_DPAD_LEFT;
+            if (st.gamepad.thumb_lx > 16000)  btns |= XINPUT_GAMEPAD_DPAD_RIGHT;
+            if (st.gamepad.left_trigger > 140)  lt = true;
+            if (st.gamepad.right_trigger > 140) rt = true;
         }
     }
 
@@ -273,6 +350,11 @@ static int SpatialNav(const TemplateDef* tpl, int cur, int dx, int dy) {
     return best;
 }
 
+static void ExitToDash() {
+    g_gfx.Shutdown();
+    exit(0);
+}
+
 static void ApplyAndExitToDash() {
     char* buf = static_cast<char*>(malloc(131072));
     if (!buf) return;
@@ -281,7 +363,7 @@ static void ApplyAndExitToDash() {
         EditorLog("Applied dashhome.xml (%lu B), returning to dash.xex", static_cast<unsigned long>(len));
     }
     free(buf);
-    XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+    ExitToDash();
 }
 
 static void UpdateLogic(const InputState& in) {
@@ -292,7 +374,7 @@ static void UpdateLogic(const InputState& in) {
 
     if (g_mode == MODE_CANVAS) {
         if (in.pressed & XINPUT_GAMEPAD_BACK) {
-            XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+            ExitToDash();
             return;
         }
         if (in.pressed & XINPUT_GAMEPAD_START) {
@@ -420,8 +502,8 @@ static void UpdateLogic(const InputState& in) {
             DashSlot* sl = &ch->slots[g_slot_idx];
             if (g_modal_sel == 0) {
                 StartKeyboard(KBD_TILE_LABEL, in.active_user, sl->description,
-                              IsConsoleRussian() ? L"Название плитки" : L"Tile Label",
-                              IsConsoleRussian() ? L"Введите текст для плитки" : L"Enter display label");
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Название плитки" : u"Tile Label"),
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Введите текст для плитки" : u"Enter display label"));
             } else if (g_modal_sel == 1) {
                 g_mode = MODE_ACTIONS; g_modal_sel = 0;
             } else if (g_modal_sel == 2) {
@@ -550,8 +632,8 @@ static void UpdateLogic(const InputState& in) {
                 ShowToast("\xD0\x92\xD0\xBA\xD0\xBB\xD0\xB0\xD0\xB4\xD0\xBA\xD0\xB0 \xD0\xB4\xD0\xBE\xD0\xB1\xD0\xB0\xD0\xB2\xD0\xBB\xD0\xB5\xD0\xBD\xD0\xB0", 1400);
             } else if (g_modal_sel == 1) {
                 StartKeyboard(KBD_TAB_NAME, in.active_user, ch->description,
-                              IsConsoleRussian() ? L"Название вкладки" : L"Tab Name",
-                              IsConsoleRussian() ? L"Введите новое имя вкладки" : L"Enter new tab name");
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Название вкладки" : u"Tab Name"),
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Введите новое имя вкладки" : u"Enter new tab name"));
                 g_mode = MODE_CANVAS;
             } else if (g_modal_sel == 2) {
                 _snprintf(g_model.default_channel_id, sizeof(g_model.default_channel_id) - 1, "%s", ch->id);
@@ -612,11 +694,11 @@ static void UpdateLogic(const InputState& in) {
                 }
             } else if (g_modal_sel == 3) {
                 StartKeyboard(KBD_PRESET_NAME, in.active_user, "my_layout",
-                              IsConsoleRussian() ? L"Имя пресета" : L"Preset Name",
-                              IsConsoleRussian() ? L"Сохранить в Настройки -> Макет дашборда" : L"Save to Settings -> Dashboard Layout");
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Имя пресета" : u"Preset Name"),
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Сохранить в Настройки -> Макет дашборда" : u"Save to Settings -> Dashboard Layout"));
                 g_mode = MODE_CANVAS;
             } else if (g_modal_sel == 4) {
-                XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+                ExitToDash();
             }
         }
         return;
@@ -634,7 +716,7 @@ static void UpdateLogic(const InputState& in) {
         if (in.pressed & XINPUT_GAMEPAD_B) {
             SaveLibraryJson(g_lib, g_lib_count);
             if (g_launched_for_library) {
-                XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+                ExitToDash();
                 return;
             }
             g_mode = MODE_CANVAS;
@@ -700,7 +782,7 @@ static void UpdateLogic(const InputState& in) {
         }
         if (in.lt_pressed) {
             SaveLibraryJson(g_lib, g_lib_count);
-            XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+            ExitToDash();
             return;
         }
         if (fcnt > 0 && in.rt_pressed) {
@@ -734,13 +816,13 @@ static void UpdateLogic(const InputState& in) {
             if (g_modal_sel == 0) {
                 g_lib_kbd_idx = g_lib_edit_idx;
                 StartKeyboard(KBD_LIB_TITLE, in.active_user, it.title,
-                              IsConsoleRussian() ? L"Название" : L"Title",
-                              IsConsoleRussian() ? L"Имя на плитке в дашборде" : L"Display name on dashboard tile");
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Название" : u"Title"),
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Имя на плитке в дашборде" : u"Display name on dashboard tile"));
             } else if (g_modal_sel == 1) {
                 g_lib_kbd_idx = g_lib_edit_idx;
                 StartKeyboard(KBD_LIB_TID, in.active_user, it.title_id,
-                              L"TitleID (8 hex)",
-                              IsConsoleRussian() ? L"Например: 4D5307F1 (скачает обложку)" : L"Example: 4D5307F1 (downloads cover)");
+                              reinterpret_cast<LPCWSTR>(u"TitleID (8 hex)"),
+                              reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Например: 4D5307F1 (скачает обложку)" : u"Example: 4D5307F1 (downloads cover)"));
             } else if (g_modal_sel == 2) {
                 g_browse_edit_idx = g_lib_edit_idx;
                 g_browse_dir[0] = '\0';
@@ -764,8 +846,8 @@ static void UpdateLogic(const InputState& in) {
                 } else {
                     g_lib_kbd_idx = g_lib_edit_idx;
                     StartKeyboard(KBD_LIB_TID, in.active_user, "",
-                                  L"TitleID (8 hex)",
-                                  IsConsoleRussian() ? L"Введите TitleID для загрузки обложки" : L"Enter TitleID to download cover");
+                                  reinterpret_cast<LPCWSTR>(u"TitleID (8 hex)"),
+                                  reinterpret_cast<LPCWSTR>(IsConsoleRussian() ? u"Введите TitleID для загрузки обложки" : u"Enter TitleID to download cover"));
                 }
             } else if (g_modal_sel == 4) {
                 g_icons_for_lib = true;
@@ -982,7 +1064,7 @@ static void UpdateLogic(const InputState& in) {
         }
         if (in.pressed & XINPUT_GAMEPAD_Y) {
             SaveAccentColor(g_accent_rgb);
-            XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
+            ExitToDash();
             return;
         }
 
@@ -1536,15 +1618,14 @@ static void RenderFrame() {
 
 }  // namespace
 
-void __cdecl main() {
+int main(void) {
     EditorMountAll();
     DeleteFileA("metro360:\\editor.log");
-    EditorLog("MetroLayoutEditor starting...");
+    EditorLog("MetroLayoutEditor starting (xsdk Xenos GPU)...");
 
     if (!g_gfx.Init()) {
         EditorLog("Graphics init failed, returning to dash");
-        XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0);
-        return;
+        return 1;
     }
 
     char* xml = NULL;
@@ -1585,9 +1666,11 @@ void __cdecl main() {
     }
 
     for (;;) {
+        xsdk_system_ui_open();
         PollKeyboard();
         InputState in = ReadInput();
         UpdateLogic(in);
         RenderFrame();
     }
+    return 0;
 }
